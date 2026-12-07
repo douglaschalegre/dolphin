@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="592" viewBox="0 0 1040 592" role="img" aria-labelledby="title description">
+  <title id="title">Dolphin — arquitetura C4, vista de containers</title>
+  <desc id="description">A pessoa usa o Dolphin no processo local do Pi. O Pi usa ferramentas do workspace e chama o provedor de modelo. Perfis e histórico ficam em arquivos locais. O Dolphin consulta o banco do agente no Hindsight e grava evidências na compactação.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" markerWidth="7" markerHeight="7" refX="7" refY="4" orient="auto-start-reverse">
+      <path d="M0 0l8 4-8 4z" fill="#4b698b"/>
+    </marker>
+    <style>
+      text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill:#142d4e; }
+      .title { font-size:31px; font-weight:750; }
+      .h { font-size:22px; font-weight:700; }
+      .label { font-size:13px; font-weight:750; letter-spacing:0.8px; fill:#385879; }
+      .copy { font-size:16px; fill:#334e70; }
+      .line { fill:none; stroke:#4b698b; stroke-width:2.4; marker-end:url(#arrow); }
+      .box { fill:#fff; stroke:#91a9c4; stroke-width:1.5; }
+    </style>
+  </defs>
+  <rect width="1040" height="592" rx="22" fill="#f5f9ff"/>
+  <text x="32" y="48" class="title">Arquitetura do Dolphin</text>
+  <text x="32" y="75" class="copy">C4 · Vista de containers</text>
+
+  <rect x="220" y="99" width="544" height="398" rx="16" fill="#e8f2ff" stroke="#7b9cbe" stroke-width="1.7" stroke-dasharray="7 6"/>
+  <text x="244" y="130" class="label">MÁQUINA DO USUÁRIO · AMBIENTE DO PI</text>
+
+  <path d="M185 222h64" class="line"/>
+  <path d="M737 203h62" class="line"/>
+  <path d="M737 260h44v92h18" class="line"/>
+  <path d="M358 301v58" class="line"/>
+  <path d="M624 301v58" class="line"/>
+
+  <g>
+    <rect x="32" y="168" width="153" height="108" rx="12" class="box"/>
+    <text x="47" y="194" class="label">PESSOA</text>
+    <text x="47" y="221" class="h">Usuário</text>
+    <text x="47" y="246" class="copy">Comandos no</text>
+    <text x="47" y="265" class="copy">terminal</text>
+  </g>
+
+  <g>
+    <rect x="250" y="150" width="487" height="151" rx="13" fill="#153f70" stroke="#153f70"/>
+    <text x="273" y="180" class="label" style="fill:#b8dcff">APLICAÇÃO · NODE.JS</text>
+    <text x="273" y="215" class="h" style="fill:#ffffff;font-size:26px">Pi com a extensão Dolphin</text>
+    <text x="273" y="245" class="copy" style="fill:#eef7ff">Pi: loop do modelo e ferramentas do workspace.</text>
+    <text x="273" y="271" class="copy" style="fill:#eef7ff">Dolphin: perfis, objetivos, ações e memória.</text>
+  </g>
+
+  <g>
+    <rect x="250" y="360" width="218" height="109" rx="12" class="box"/>
+    <text x="267" y="387" class="label">ARQUIVO JSON LOCAL</text>
+    <text x="267" y="415" class="h">Catálogo de perfis</text>
+    <text x="267" y="441" class="copy">Conexão e referência</text>
+    <text x="267" y="460" class="copy">à variável da chave</text>
+
+    <rect x="483" y="360" width="254" height="109" rx="12" class="box"/>
+    <text x="501" y="387" class="label">HISTÓRICO LOCAL</text>
+    <text x="501" y="415" class="h">Sessão do Pi</text>
+    <text x="501" y="441" class="copy">Perfil, evidências pendentes</text>
+    <text x="501" y="460" class="copy">e memória usada na decisão</text>
+  </g>
+
+  <g>
+    <rect x="800" y="142" width="208" height="122" rx="12" class="box"/>
+    <text x="816" y="169" class="label">SERVIÇO EXTERNO</text>
+    <text x="816" y="197" class="h" style="font-size:18px">Provedor de modelo</text>
+    <text x="816" y="224" class="copy">O Pi envia contexto</text>
+    <text x="816" y="243" class="copy">e recebe respostas.</text>
+
+    <rect x="800" y="298" width="208" height="151" rx="12" class="box"/>
+    <text x="816" y="325" class="label">SERVIÇO · API HTTP</text>
+    <text x="816" y="353" class="h">Hindsight</text>
+    <text x="816" y="380" class="copy">Um banco por perfil.</text>
+    <text x="816" y="403" class="copy">Consulta, retenção</text>
+    <text x="816" y="423" class="copy">e consolidação.</text>
+  </g>
+
+  <rect x="32" y="519" width="976" height="50" rx="10" fill="#e1edfa"/>
+  <text x="50" y="550" class="copy"><tspan font-weight="700">Memória:</tspan> o Dolphin consulta fatos ao preparar o contexto e envia evidências na compactação.</text>
+</svg>

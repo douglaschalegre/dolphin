@@ -8,7 +8,7 @@
 - **Objetivo** é o resultado que você quer alcançar: “Descubra por que a suíte falha”.
 - **Compromisso** é uma ação específica para executar: “Rode os testes e identifique a primeira falha”.
 
-O Pi continua responsável pelo modelo, pelas ferramentas e pelo histórico da sessão. O Dolphin organiza o trabalho e busca fatos relevantes quando precisa deles. Veja a [arquitetura C4](docs/architecture.md) para entender onde cada parte roda e quais dados saem da sua máquina.
+O Pi continua responsável pelo modelo, pelas ferramentas e pelo histórico da sessão. O Dolphin organiza o trabalho e busca fatos relevantes quando precisa deles. A seção [Arquitetura](#arquitetura) mostra onde cada parte roda e quais dados saem da sua máquina.
 
 ## Instalar
 
@@ -53,6 +53,12 @@ Use `/dolphin status` para conferir o estado. Se já houver contexto suficiente,
 
 `/resume` e `/compact` são comandos nativos do Pi. Ao retomar uma sessão salva, o Dolphin usa o perfil associado a ela, se ainda existir. A conversa e a memória persistida não equivalem a restaurar automaticamente a fila de trabalho: objetivos e compromissos ativos ficam no estado em execução.
 
+## Arquitetura
+
+![Diagrama C4 do Dolphin: o Pi executa a extensão localmente e mantém os perfis e a sessão. O Hindsight guarda um banco separado por perfil, e o Pi se comunica com o provedor de modelo.](assets/dolphin-c4.svg)
+
+O Dolphin roda dentro do Pi, sem processo separado. Os perfis e o histórico ficam na máquina; o Hindsight mantém a memória de longo prazo. Ao montar o contexto, a extensão consulta apenas o banco do agente ativo. Antes da compactação, ela envia as evidências selecionadas para consolidação.
+
 ## Memória e privacidade
 
 - Cada agente usa um banco distinto na mesma conexão Hindsight. Isso separa os dados usados por cada perfil, **não** as permissões do shell ou da chave compartilhada.
@@ -68,5 +74,3 @@ node --test scripts/test-dolphin.mjs
 ```
 
 Os testes exercitam a extensão em Pi com um modelo simulado e sem acessar um Hindsight real. Se os pacotes do Pi não estiverem no diretório de uma instalação gerenciada, configure `PI_NODE_MODULES` com o caminho do `node_modules` que contém os pacotes do Pi.
-
-[Ver os diagramas C4 e o fluxo de memória →](docs/architecture.md)

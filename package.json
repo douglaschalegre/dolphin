@@ -15,7 +15,8 @@
     "extensions/dolphin.ts",
     "lib/agents.ts",
     "lib/hindsight.ts",
-    "assets/icon.svg"
+    "assets/icon.svg",
+    "assets/dolphin-c4.svg"
   ],
   "pi": {
     "extensions": [
