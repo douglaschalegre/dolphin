@@ -67,10 +67,10 @@ export function agentRegistry(path: string) {
       const value = read().beta?.automaticLearning;
       return typeof value === "boolean" ? value : undefined;
     },
-    setAutomaticLearning(enabled: boolean) {
+    setBetaFeatures(updates: BetaFeatures) {
       return mutate(catalog => {
-        catalog.beta = { ...catalog.beta, automaticLearning: enabled };
-        return enabled;
+        catalog.beta = { ...catalog.beta, ...updates };
+        return catalog.beta;
       });
     },
     setConnection(connection: Connection) {

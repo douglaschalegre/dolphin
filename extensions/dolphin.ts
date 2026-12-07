@@ -414,28 +414,53 @@ export default function dolphin(pi: ExtensionAPI) {
   async function betaMenu(ctx: ExtensionCommandContext) {
     if (!ctx.hasUI) throw new Error("Abra /dolphin beta no terminal interativo do Pi.");
     if (!ctx.isIdle()) throw new Error("Aguarde o turno terminar antes de alterar as funcionalidades beta.");
-    const feature = "Aprendizado automático · " + (learn ? "ativado" : "desativado");
-    const choice = await ctx.ui.select("Dolphin · Funcionalidades beta", [feature, "Voltar"]);
-    if (choice !== feature) return;
-
-    const enabling = !learn;
-    const action = enabling ? "Ativar aprendizado automático" : "Desativar aprendizado automático";
+    const current = { automaticLearning: learn };
+    const draft = { ...current };
+    const features = [{ key: "automaticLearning", label: "Aprendizado automático" }] as const;
+    const save = "Salvar alterações";
     const source = savedLearning !== undefined ? "Preferência salva no Pi" : learnEnv !== undefined ? "Valor herdado do terminal" : "Padrão";
-    const next = await ctx.ui.select(
-      source + " · " + (learn ? "Ativado" : "Desativado") + "\n" +
-      (enabling ? "Revisa a conversa com o modelo do Pi e envia fatos selecionados ao Hindsight do agente."
-        : "Para de revisar a conversa. Fatos que já estão na fila ainda podem ser enviados."),
-      [action, "Cancelar"],
-    );
-    if (next !== action) return;
-    if (!ctx.isIdle()) throw new Error("Aguarde o turno terminar antes de alterar as funcionalidades beta.");
+    const stateLabel = (enabled: boolean) => enabled ? "ativado" : "desativado";
 
-    savedLearning = registry.setAutomaticLearning(enabling);
-    learn = savedLearning;
-    if (learn) registerLearnTool();
-    const others = pi.getActiveTools().filter(name => name !== "dolphin_learn");
-    pi.setActiveTools(learn ? [...others, "dolphin_learn"] : others);
-    ctx.ui.notify("Aprendizado automático " + (learn ? "ativado" : "desativado") + ". Preferência salva.", "info");
+    for (;;) {
+      const changed = features.filter(feature => current[feature.key] !== draft[feature.key]);
+      const options = features.map(feature => ({
+        ...feature, option: `${feature.label} · ${stateLabel(draft[feature.key])}`,
+      }));
+      const close = changed.length ? "Sair sem salvar" : "Voltar";
+      const choice = await ctx.ui.select(
+        `Dolphin · Funcionalidades beta\n${changed.length ? `${changed.length} alteração(ões) não salva(s)` : source} · Selecione uma opção para alternar.`,
+        [...options.map(option => option.option), ...(changed.length ? [save] : []), close],
+      );
+      if (choice === undefined || choice === close) return;
+      const feature = options.find(option => option.option === choice);
+      if (feature) {
+        draft[feature.key] = !draft[feature.key];
+        continue;
+      }
+      if (choice !== save || !changed.length) return;
+
+      const summary = changed.map(feature =>
+        `${feature.label}: ${stateLabel(current[feature.key])} → ${stateLabel(draft[feature.key])}.`);
+      if (changed.some(feature => feature.key === "automaticLearning")) {
+        summary.push(draft.automaticLearning
+          ? "Revisa a conversa com o modelo do Pi e envia fatos selecionados ao Hindsight do agente."
+          : "Para de revisar a conversa. Fatos que já estão na fila ainda podem ser enviados.");
+      }
+      if (!await ctx.ui.confirm("Salvar funcionalidades beta?", summary.join("\n"))) continue;
+      if (!ctx.isIdle()) throw new Error("Aguarde o turno terminar antes de salvar as funcionalidades beta.");
+
+      const updates = Object.fromEntries(changed.map(feature => [feature.key, draft[feature.key]]));
+      registry.setBetaFeatures(updates);
+      if (updates.automaticLearning !== undefined) {
+        savedLearning = updates.automaticLearning;
+        learn = savedLearning;
+        if (learn) registerLearnTool();
+        const others = pi.getActiveTools().filter(name => name !== "dolphin_learn");
+        pi.setActiveTools(learn ? [...others, "dolphin_learn"] : others);
+      }
+      ctx.ui.notify("Funcionalidades beta salvas.", "info");
+      return;
+    }
   }
 
   function reset(_event: unknown, ctx: ExtensionContext) {
