@@ -2,92 +2,71 @@
 
 # Dolphin
 
-Dolphin é uma extensão do Pi para trabalhar com agentes que têm memória, objetivos e compromissos próprios. Inspirado no Voluntas.
+**Dolphin é uma extensão do [Pi](https://pi.dev/) para trabalhar com agentes que têm objetivos, compromissos e memória próprios.** Crie um perfil para o trabalho e outro para projetos pessoais. Cada perfil tem um banco no Hindsight e é selecionado numa sessão separada do Pi.
 
-## Instalação
+- **Memória** é o que o agente sabe sobre o projeto: por exemplo, “O Atlas usa PostgreSQL 16”.
+- **Objetivo** é o resultado que você quer alcançar: “Descubra por que a suíte falha”.
+- **Compromisso** é uma ação específica para executar: “Rode os testes e identifique a primeira falha”.
 
-A extensão é um [Pi Package](https://docs.pi.dev/latest/packages), testado com Pi 1.5.2 e Node.js 22.19+. Instale a versão estável com:
+O Pi continua responsável pelo modelo, pelas ferramentas e pelo histórico da sessão. O Dolphin organiza o trabalho e busca fatos relevantes quando precisa deles. Veja a [arquitetura C4](docs/architecture.md) para entender onde cada parte roda e quais dados saem da sua máquina.
+
+## Instalar
+
+Com o Pi instalado (testado com **Pi 1.5.2**, **Node.js 22.19+**):
 
 ```sh
 pi install git:github.com/douglaschalegre/dolphin@v0.1.0
+pi
 ```
 
-Em um checkout local para desenvolvimento, use `pi -e ./extensions/dolphin.ts`. Não há conta, servidor, banco ou chave Hindsight embutidos no pacote. A instalação não envia dados ao Hindsight. Só os comandos explícitos de criação de agente e as sessões com um agente selecionado usam a conexão.
+A versão fica fixada nessa tag. Se costumava carregar a extensão com `pi -e`, abra o Pi sem esse argumento depois de instalar o pacote, para não carregar duas cópias.
 
-## Configurar Hindsight uma vez
+## Começar em três passos
 
-1. Escolha [Hindsight Cloud](https://docs.hindsight.ai/cloud/getting-started/) ou [uma instância própria](https://hindsight.ai/oss/). Use uma chave autorizada a criar bancos e atualizar a configuração desses bancos. Se o servidor autenticar, disponibilize a chave no ambiente do Pi.
-2. No Pi, abra `/agents` → **Conectar Hindsight**, ou rode `/agents connect`. Informe a URL (vazio = Hindsight Cloud) e somente o **nome** da variável da chave, nunca o valor. A extensão guarda essa conexão no diretório de configuração do Pi, fora do projeto.
-3. Escolha **Criar agente**. Informe só o ID do agente. A extensão cria um banco próprio e desativa a consolidação automática **nesse banco novo**, para usar só a compactação do Pi. Se o provisionamento falhar, repita a criação com o mesmo ID para tentar novamente no mesmo banco.
-
-A conexão salva vale para agentes novos. Alterá-la não troca os bancos de perfis existentes. Cada agente tem seu próprio banco, mas os novos perfis reutilizam a mesma credencial da conexão: isso separa a memória, não as permissões da chave. A extensão não gera chaves por banco.
-
-No terminal interativo do Pi, `/agents` abre o menu para **criar, escolher ou remover** agentes, além de configurar a conexão. O rodapé mostra `Dolphin: <id>` ou `Dolphin: sem agente` mesmo com o drawer fechado.
-
-Ativar um agente abre uma sessão nova. A sessão fica vinculada ao perfil; ao reabri-la, o Pi usa esse mesmo agente. Remover um perfil pede confirmação e não apaga o banco Hindsight nem as sessões anteriores. O perfil seleciona a memória, mas não muda as permissões do shell do Pi.
-
-Atalhos: `/agents connect`, `/agents create`, `/agents list`, `/agents use <id>` e `/agents remove <id>`.
-
-No terminal do Pi:
+1. **Conecte o Hindsight uma vez.** No Pi, rode `/agents connect` e informe a URL de uma instância própria ou deixe a URL vazia para usar o [Hindsight Cloud](https://docs.hindsight.ai/cloud/getting-started/). Se precisar autenticar, configure uma chave com permissão para criar e configurar bancos no ambiente do Pi. No menu, informe **o nome da variável** (por exemplo, `HINDSIGHT_API_KEY`), não o valor da chave.
+2. **Crie e ative um agente.** Abra `/agents` → **Criar agente**, digite um ID como `atlas` e confirme a ativação. O Dolphin cria e configura o banco; você não precisa criá-lo na mão. O rodapé mostra `Dolphin: atlas`.
+3. **Dê contexto e um objetivo.** Experimente os dois comandos abaixo. O primeiro adiciona o fato sem iniciar uma chamada ao modelo. O segundo inicia o trabalho se o Pi estiver livre e o Dolphin não estiver pausado.
 
 ```text
-/belief O conteúdo do arquivo deve ser exatamente 42, sem quebra de linha.
-/desire Crie exemplo.txt respeitando o belief e confirme lendo o arquivo.
-/intention Leia exemplo.txt novamente e confira o conteúdo.
-/dolphin status
-/dolphin drawer
-/dolphin stop
-/dolphin run
+/belief O projeto Atlas usa PostgreSQL 16.
+/desire Descubra por que os testes de integração falham e resuma as evidências.
 ```
 
-O Pi executa as ações no diretório em que foi iniciado. Uma instalação com `pi install` disponibiliza a extensão sem depender da localização de um checkout; `pi -e` carrega a extensão só naquela execução.
+Use `/dolphin status` para conferir o estado. Se já houver contexto suficiente, `/compact` permite testar o mesmo ponto em que o Dolphin sincroniza a memória durante uma compactação automática.
 
-## O que a prova de conceito implementa
+## Comandos
 
-[extensions/dolphin.ts](extensions/dolphin.ts) mantém o estado da sessão e usa [o cliente HTTP Hindsight](lib/hindsight.ts) para a memória de longo prazo. Cada agente tem um ID e um banco Hindsight distinto. O cadastro é global à instalação do Pi, mas a seleção é vinculada à sessão. Uma sessão nova sem agente selecionado não usa nenhum banco.
-
-| Comando | Comportamento |
+| Comando | O que faz |
 | --- | --- |
-| `/agents` | Abre o menu de perfis. |
-| `/belief <texto>` | Adota uma belief na sessão e a enfileira para a próxima compactação. Não chama o modelo nem grava no Hindsight na hora. |
-| `/desire <texto>` | Adiciona um objetivo pendente. Quando o Pi está livre e não está pausado, inicia o trabalho. |
-| `/intention <texto>` | Adiciona um compromisso de ação. Pode existir sem um desire e também inicia trabalho quando o Pi está livre. |
-| `/dolphin status` | Mostra um resumo legível com estado, beliefs, desires, intentions e observations, incluindo avaliações, sem JSON e sem chamar o modelo. |
-| `/dolphin drawer` | Abre ou fecha um drawer à direita com beliefs, desires e intentions em tempo real, sem capturar o teclado. Atalho: `Ctrl+Alt+B`. Disponível apenas no terminal interativo. |
-| `/dolphin stop` | Cancela a execução atual e pausa a continuação automática, preservando os itens. |
-| `/dolphin run` | Retoma o trabalho pendente após uma pausa. |
+| `/agents` | Abre o menu para conectar o Hindsight, criar, escolher ou remover agentes. |
+| `/agents connect` | Salva a conexão padrão para agentes novos. Não muda o banco nem a credencial dos perfis anteriores. |
+| `/agents create` | Pede o ID e cria um banco dedicado. Se falhar, repita com o mesmo ID para tentar o mesmo banco. |
+| `/agents list` | Lista os agentes disponíveis e identifica o ativo. |
+| `/agents use <id>` | Abre uma sessão nova quando você troca de agente, sem levar a conversa anterior. |
+| `/agents remove <id>` | Após confirmação, remove o perfil local. Não apaga o banco do Hindsight nem o histórico do Pi. |
+| `/belief <fato>` | Adiciona um fato ao estado da sessão e o deixa pendente para a próxima compactação. Requer um agente conectado. |
+| `/desire <objetivo>` | Registra um resultado a alcançar. O agente pode escolher e avaliar ações para chegar lá. |
+| `/intention <ação>` | Registra uma ação específica para o agente executar. Não precisa estar ligada a um objetivo. |
+| `/dolphin` ou `/dolphin status` | Mostra o agente, a memória usada, objetivos, compromissos e evidências da sessão. |
+| `/dolphin drawer` | Abre ou fecha o painel lateral no terminal em modo fullscreen (`pi --tui-mode fullscreen`). Atalho: `Ctrl+Alt+B`. |
+| `/dolphin stop` / `/dolphin run` | Pausa o trabalho e interrompe a execução em curso / retoma o trabalho pendente. Pausar não desfaz alterações. |
 
-No terminal interativo, o ID da intenção ativa (ou da primeira pendente, para intenções manuais), como `i2`, aparece ao lado de `Working…` no indicador de trabalho do Pi. Ao pausar ou concluir o trabalho, o texto padrão é restaurado. Uma linha abaixo do editor e acima do rodapé com o modelo selecionado mostra apenas os desires pendentes, separados por `·`, sem cabeçalho extra. Desires já ligados a uma intenção e itens encerrados ficam fora dessa linha. Sem desires a exibir, ela desaparece. Com o drawer fechado, beliefs e o estado completo, incluindo itens encerrados, aparecem com `/dolphin status`; não há relatório automático ao fim de cada execução.
+`/resume` e `/compact` são comandos nativos do Pi. Ao retomar uma sessão salva, o Dolphin usa o perfil associado a ela, se ainda existir. A conversa e a memória persistida não equivalem a restaurar automaticamente a fila de trabalho: objetivos e compromissos ativos ficam no estado em execução.
 
-O drawer é opcional e começa fechado. `Ctrl+Alt+B` ou `/dolphin drawer` alterna sua visibilidade sem iniciar chamadas ao modelo ou pausar o agente. No modo fullscreen, ele reserva uma coluna de 30 caracteres à direita e ocupa toda a altura. O chat, o editor e o rodapé são renderizados no espaço restante, sem sobreposição. Usa o fundo padrão do terminal, sem moldura de caracteres, e mostra IDs e texto dos desires e intentions, incluindo os itens concluídos. O status é indicado por um ponto colorido: cinza para pending, destaque do tema para ongoing, verde para achieved e vermelho para failed. Uma legenda permanece no rodapé do drawer, mesmo quando a lista é cortada. Ao fechar, a largura original é restaurada. No modo regular, o comando informa que é necessário iniciar com `--tui-mode fullscreen`. Abaixo de 90 colunas, a coluna lateral fica oculta e o chat recupera a largura total até o terminal aumentar. Listas maiores que a altura disponível são cortadas com uma indicação para consultar `/dolphin status`. Recarregar, trocar de sessão ou navegar na árvore fecha o drawer. A integração foi verificada no Pi 1.5.2. Como essa versão não expõe um getter público para o layout atual, a extensão lê a referência interna com uma checagem de compatibilidade; em um runtime incompatível ela não abre o drawer nem altera o layout.
+## Memória e privacidade
 
-É possível usar os três comandos de adição durante uma execução. A lista visual é atualizada imediatamente, e uma mensagem de steering informa a alteração ao loop existente. O modelo recebe o estado atualizado na próxima chamada. A ferramenta que já está executando continua até terminar. Decisões do agente produzidas antes de uma atualização do usuário são rejeitadas para que o modelo reavalie o estado.
+- Cada agente usa um banco distinto na mesma conexão Hindsight. Isso separa os dados usados por cada perfil, **não** as permissões do shell ou da chave compartilhada.
+- Na compactação, o Dolphin envia as **evidências selecionadas**, não o histórico completo da sessão. Por padrão, são os fatos de `/belief`. Com `DOLPHIN_HINDSIGHT_LEARN=1`, o agente também pode selecionar evidências curtas. O Dolphin desativa a consolidação automática nos bancos que cria.
+- Para recuperar memória, a extensão envia ao Hindsight uma consulta curta baseada no pedido atual e no trabalho pendente. Use uma instância autorizada a receber essas informações. Sem um agente selecionado, a sessão não consulta nem grava memória.
+- A conexão e os perfis ficam na configuração local do Pi, fora do repositório. O valor da chave não é salvo pelo Dolphin. Se a sincronização falhar, a evidência fica pendente para a próxima compactação da sessão.
 
-Quando um desire exige trabalho, o modelo adota uma intenção ligada a ele com `dolphin_intend`. A partir dessa adoção, o desire sai da lista visual de Desires e aparece por meio da intenção em Intentions; seu registro interno permanece para avaliação do objetivo. Intenções adicionadas pelo usuário são compromissos independentes. O modelo executa as ações com as ferramentas normais do Pi e avalia cada item pelo ID com `dolphin_evaluate`. Concluir uma intenção não conclui seu desire automaticamente. A avaliação explícita do desire encerra as intenções ligadas a ele que ainda estavam pendentes, sem alterar as intenções independentes do usuário.
-
-O Dolphin usa beliefs declaradas pelo usuário e observações consolidadas recuperadas do Hindsight. As saídas de ferramentas continuam em `observations`, separadas de beliefs (até seis trechos de 500 caracteres). O uso do agente por si só não grava a conversa inteira nem define uma função automaticamente no Hindsight. O histórico, os arquivos e as saídas brutas não são enviados para ingestão automática. Para permitir que o agente selecione evidências curtas adicionais explicitamente, habilite `DOLPHIN_HINDSIGHT_LEARN=1` (ferramenta `dolphin_learn`).
-
-Enquanto existirem desires ou intentions pendentes, a extensão solicita continuação ao loop nativo. Sem trabalho pendente, ela aguarda novas entradas e não faz chamadas periódicas ao modelo. Após duas avaliações negativas, um item termina como `failed`; outros itens podem continuar. Um limite de 20 turnos por execução pausa o Dolphin e preserva o trabalho pendente. Comandos de atualização durante a execução não reiniciam esse limite.
-
-Escape também pausa a continuação quando há trabalho pendente pendente. Adicionar itens durante uma pausa atualiza o estado, mas não retoma a execução até `/dolphin run`. Cancelar não desfaz alterações já realizadas nas ferramentas.
-
-Para preparar vários itens antes de começar, use `/dolphin stop`, adicione os beliefs, desires e intentions, e execute `/dolphin run`.
-
-### Compactação e memória
-
-- Em `session_before_compact` (manual, limite ou overflow), a extensão envia evidências pendentes com `retain`, dispara `consolidate` e espera até oito segundos no total. O Pi continua fazendo o resumo nativo. Em caso de falha ou demora, a fila continua pendente no histórico da sessão e é retomada na próxima compactação. Com `--no-session`, não conte com retomada após sair.
-- Em uma chamada ao modelo, o recall envia ao Hindsight uma **consulta curta**, formada pelo pedido atual e objetivos pendentes, e pede somente observações consolidadas. Use um endpoint que tu confia para esses dados. O trace local registra os textos realmente usados e os IDs das referências, sem copiar documentos inteiros. Sem agente selecionado, o loop roda sem memória de beliefs.
-- Bancos SQLite legados ficam intocados e ignorados pelo Git. Não são lidos pela extensão nem migrados automaticamente. Reintroduza manualmente só as crenças que queira levar ao novo banco.
-- Desires e intentions continuam no estado da sessão. Não há mudança no núcleo do Pi nem dependência de Python.
-
-## Verificar
-
-Com a instalação gerenciada do Pi disponível:
+## Desenvolvimento
 
 ```sh
+pi -e ./extensions/dolphin.ts
 node --test scripts/test-dolphin.mjs
 ```
 
-Os testes carregam o arquivo real da extensão, usam o provedor simulado do Pi e executam as ferramentas reais de leitura e escrita em diretórios temporários. A rede fica bloqueada. Também são verificados o atalho do drawer, as áreas separadas de chat e painel usando o compositor real do Pi, a borda direita do editor, o foco, atualizações durante execução e avaliação, redimensionamento e restauração do layout ao fechar ou recarregar. O Hindsight é simulado: os testes verificam a compactação nativa, isolamento de bancos, revisão com trace histórico e recuperação de falhas sem reter a mesma evidência de novo. Também são verificados comandos durante uma ferramenta em execução, estado atualizado na decisão seguinte, rejeição de decisões anteriores a uma atualização, conteúdo do widget, múltiplos itens, avaliações, limites, lotes mistos, cancelamento e retomada.
+Os testes exercitam a extensão em Pi com um modelo simulado e sem acessar um Hindsight real. Se os pacotes do Pi não estiverem no diretório de uma instalação gerenciada, configure `PI_NODE_MODULES` com o caminho do `node_modules` que contém os pacotes do Pi.
 
-Para uma instalação npm em outro local, defina `PI_NODE_MODULES` para o diretório `node_modules` que contém os pacotes do Pi. Não há dependências novas no projeto.
+[Ver os diagramas C4 e o fluxo de memória →](docs/architecture.md)
