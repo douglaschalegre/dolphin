@@ -375,6 +375,75 @@ test("learning guidance and tool stay out of the model turn without opt-in", { t
   await app.run("Confirmei uma convenção.");
 });
 
+test("automatic review reads only the compacted text and reviews the unread tail on quit without a tool call", { timeout: 10000 }, async t => {
+  const previous = process.env.DOLPHIN_HINDSIGHT_LEARN;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DOLPHIN_HINDSIGHT_LEARN;
+    else process.env.DOLPHIN_HINDSIGHT_LEARN = previous;
+  });
+  process.env.DOLPHIN_HINDSIGHT_LEARN = "1";
+  const first = "Atlas usa mise run verify no CI.";
+  const tail = "Atlas usa o ambiente staging para homologação.";
+  let reviews = 0;
+  const app = await open(t, [
+    tools(call("read", { path: "fixture.md" })), answer("Entendido."), answer("Anotado."),
+    context => {
+      reviews++;
+      const { dialogo } = JSON.parse(context.messages.find(message => message.role === "user").content);
+      assert(dialogo.some(x => x.text.includes(first)));
+      assert(!dialogo.some(x => x.text.includes(tail) || x.text.includes("bloco-privado") || x.text.includes("texto-do-arquivo")));
+      assert(dialogo.some(x => x.role === "assistant" && x.leituraDeArquivoBemSucedidaNoTurno));
+      return answer(JSON.stringify([first]));
+    },
+    context => {
+      reviews++;
+      const { dialogo, fatosJaRegistrados } = JSON.parse(context.messages.find(message => message.role === "user").content);
+      assert(dialogo.some(x => x.text.includes(tail)));
+      assert(!dialogo.some(x => x.text.includes(first)));
+      assert(fatosJaRegistrados.includes(first));
+      return answer(JSON.stringify([tail, first]));
+    },
+  ], [], undefined, undefined, "review-cut");
+  await writeFile(join(app.temp, "fixture.md"), "texto-do-arquivo");
+  await app.run(first + "\n```text\nbloco-privado\n```");
+  await app.run(tail);
+  const lastUser = app.session.sessionManager.getBranch().filter(x => x.type === "message" && x.message.role === "user").at(-1);
+  const runner = app.session.extensionRunner;
+  const compact = () => runner.emit({ type: "session_before_compact", reason: "manual", willRetry: false,
+    branchEntries: [], preparation: { messagesToSummarize: [], firstKeptEntryId: lastUser.id }, signal: new AbortController().signal });
+  await compact();
+  await compact(); // Same boundary: don't re-send or use another model turn.
+  assert.equal(reviews, 1);
+  assert(app.notices.some(m => m.includes("1 enviados") && m.includes("0 aguardando envio")));
+  await app.host.dispose();
+  assert.equal(reviews, 2);
+  assert.deepEqual(callsToMemory.filter(x => x.bank === app.bank && x.route === "/memories")
+    .flatMap(x => x.body.items.map(fact => fact.content)), [first, tail]);
+  assert.equal(app.session.sessionManager.getBranch().filter(x => x.customType === "dolphin-memory-review-cursor").length, 2);
+});
+
+test("a failed review keeps the cursor retryable and reports pending send", { timeout: 10000 }, async t => {
+  const previous = process.env.DOLPHIN_HINDSIGHT_LEARN;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DOLPHIN_HINDSIGHT_LEARN;
+    else process.env.DOLPHIN_HINDSIGHT_LEARN = previous;
+  });
+  process.env.DOLPHIN_HINDSIGHT_LEARN = "1";
+  const fact = "Atlas valida mudanças com mise run validate.";
+  const app = await open(t, [answer("Entendido."), answer("not json"), answer(JSON.stringify([fact]))], [], undefined, undefined, "review-retry");
+  await app.run(fact);
+  await compactHook(app);
+  const history = () => app.session.sessionManager.getBranch().filter(x => x.type === "custom");
+  assert(!history().some(x => x.customType === "dolphin-memory-review-cursor"));
+  assert(app.notices.some(m => m.includes("ainda não revisada")));
+  fail = "/memories";
+  try { await compactHook(app); } finally { fail = ""; }
+  assert.equal(history().filter(x => x.customType === "dolphin-memory-review-cursor").length, 1);
+  assert(app.notices.some(m => m.includes("1 aguardando envio")));
+  await app.host.dispose();
+  assert(history().some(x => x.customType === "bdi-hindsight-batch" && x.data.value.done));
+});
+
 test("quit flushes the pending batches without needing a context summary or an LLM turn", { timeout: 10000 }, async t => {
   const app = await open(t, [], [], undefined, undefined, "quit-flush");
   for (let i = 0; i < 21; i++) await app.run("/belief Evidence " + i);
@@ -426,6 +495,33 @@ test("Pi /compact path reaches Hindsight and keeps native summary", { timeout: 1
   assert.match(result.summary, /Native summary\./);
   assert.equal(callsToMemory.filter(x => x.bank === "native" && x.route === "/memories").length, 1);
   assert.equal(app.session.sessionManager.getBranch().at(-1).type, "compaction");
+});
+
+test("Pi's native compact runs the opt-in review before its own summary", { timeout: 10000 }, async t => {
+  const previous = process.env.DOLPHIN_HINDSIGHT_LEARN;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DOLPHIN_HINDSIGHT_LEARN;
+    else process.env.DOLPHIN_HINDSIGHT_LEARN = previous;
+  });
+  process.env.DOLPHIN_HINDSIGHT_LEARN = "1";
+  const fact = "No Atlas, rode mise run check antes de publicar.";
+  const app = await open(t, [
+    answer("Recebido."), answer("Segundo turno."),
+    context => {
+      const { dialogo } = JSON.parse(context.messages.find(x => x.role === "user").content);
+      assert(dialogo.some(x => x.text.includes(fact)));
+      return answer(JSON.stringify([fact]));
+    },
+    answer("Native summary."),
+    answer("Native prefix."),
+  ], [], undefined, undefined, "native-review");
+  await app.run(fact);
+  await app.run("Agora outra pergunta para criar um turno posterior.");
+  const result = await app.session.compact();
+  assert.match(result.summary, /Native summary/);
+  assert(app.notices.some(x => x.includes("1 fato(s) registrado(s)") && x.includes("1 enviados")));
+  assert.deepEqual(callsToMemory.filter(x => x.bank === app.bank && x.route === "/memories")
+    .flatMap(x => x.body.items.map(f => f.content)), [fact]);
 });
 
 test("Pi agent menu creates, switches, resumes and removes isolated profiles", { timeout: 10000 }, async t => {
