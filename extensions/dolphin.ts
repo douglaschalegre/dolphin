@@ -3,7 +3,7 @@ import { HStack, isViewportTUI, Key, Markdown, Text, type Component } from "@ear
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { agentRegistry, profileMemory, SESSION_AGENT, type AgentProfile } from "../lib/agents.ts";
-import { hindsight, type HindsightConfig, type Belief, type Evidence } from "../lib/hindsight.ts";
+import { detectLocalHindsight, HINDSIGHT_CLOUD, HINDSIGHT_INSTALL_GUIDE, hindsight, LOCAL_HINDSIGHT, openHindsightGuide, type HindsightConfig, type Belief, type Evidence } from "../lib/hindsight.ts";
 import { Type } from "typebox";
 
 type Item = { id: string; text: string; status: "pending" | "active" | "achieved" | "failed"; attempts: number; reason: string };
@@ -290,14 +290,57 @@ export default function dolphin(pi: ExtensionAPI) {
     if (!ctx.hasUI) throw new Error("Conecte o Hindsight no terminal interativo do Pi.");
     if (!ctx.isIdle()) throw new Error("Pare ou aguarde a execução antes de configurar a conexão.");
     const current = registry.connection();
-    const url = await ctx.ui.input("URL do Hindsight (vazio = Hindsight Cloud)", current?.url ?? "https://api.hindsight.ai");
-    if (url === undefined) return;
-    const keyEnv = await ctx.ui.input("Nome da variável da chave (vazio = sem autenticação; não digite a chave)", current?.keyEnv ?? "HINDSIGHT_API_KEY");
-    if (keyEnv === undefined) return;
-    const connection = registry.setConnection({ url: url.trim() || "https://api.hindsight.ai",
-      ...(keyEnv.trim() ? { keyEnv: keyEnv.trim() } : {}) });
-    ctx.ui.notify("Conexão Hindsight salva para novos agentes.", "info");
-    return connection;
+    const keep = "Manter a conexão atual";
+    const useLocal = "Usar Hindsight local detectado (porta 8888)";
+    const cloud = "Usar Hindsight Cloud";
+    const manual = "Informar URL ou credencial";
+    const guide = "Abrir guia oficial de instalação";
+    const recheck = "Verificar Hindsight local novamente";
+
+    for (;;) {
+      const local = await detectLocalHindsight();
+      const title = local === "ready" ? "Hindsight local detectado" : local === "unready" ?
+        "O Hindsight local respondeu, mas ainda não está pronto" :
+        "Não encontrei Hindsight rodando na porta 8888";
+      const choice = await ctx.ui.select(title, [
+        ...(current ? [keep] : []), ...(local === "ready" ? [useLocal] : []),
+        cloud, manual, guide, recheck,
+      ]);
+      if (choice === undefined) return;
+      if (choice === keep) return current;
+      if (choice === recheck) continue;
+      if (choice === guide) {
+        const opened = await openHindsightGuide((command, args) => pi.exec(command, args, { timeout: 5000 }));
+        ctx.ui.notify(opened ?
+          "Guia aberto. Depois de iniciar o Hindsight, volte e verifique a conexão novamente." :
+          "Não consegui abrir o navegador. Guia oficial: " + HINDSIGHT_INSTALL_GUIDE, opened ? "info" : "warning");
+        return;
+      }
+
+      let url: string;
+      let keyEnv = "";
+      if (choice === useLocal) {
+        url = LOCAL_HINDSIGHT;
+      } else {
+        if (choice === cloud) url = HINDSIGHT_CLOUD;
+        else if (choice === manual) {
+          const value = await ctx.ui.input("URL do Hindsight", current?.url ?? LOCAL_HINDSIGHT);
+          if (value === undefined) return;
+          url = value.trim();
+          if (!url) throw new Error("Informe a URL do Hindsight.");
+        } else return;
+        const value = await ctx.ui.input(choice === cloud ?
+          "Nome da variável com a chave do Hindsight Cloud (não digite a chave)" :
+          "Nome da variável da chave (vazio = sem autenticação; não digite a chave)", current?.keyEnv ?? "HINDSIGHT_API_KEY");
+        if (value === undefined) return;
+        keyEnv = value.trim();
+        if (choice === cloud && !keyEnv) throw new Error("Informe o nome da variável que contém a chave do Hindsight Cloud.");
+      }
+
+      const connection = registry.setConnection({ url, ...(keyEnv ? { keyEnv } : {}) });
+      ctx.ui.notify("Conexão Hindsight salva para novos agentes.", "info");
+      return connection;
+    }
   }
   async function manageAgents(ctx: ExtensionCommandContext, value: string) {
     const [action, id, ...extra] = value.trim().split(/\s+/);

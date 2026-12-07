@@ -15,7 +15,7 @@ O Pi continua responsável pelo modelo, pelas ferramentas e pelo histórico da s
 Com o Pi instalado (testado com **Pi 1.5.2**, **Node.js 22.19+**):
 
 ```sh
-pi install git:github.com/douglaschalegre/dolphin@v0.1.0
+pi install git:github.com/douglaschalegre/dolphin@v0.1.1
 pi
 ```
 
@@ -23,7 +23,7 @@ A versão fica fixada nessa tag. Se costumava carregar a extensão com `pi -e`, 
 
 ## Começar em três passos
 
-1. **Conecte o Hindsight uma vez.** No Pi, rode `/agents connect` e informe a URL de uma instância própria ou deixe a URL vazia para usar o [Hindsight Cloud](https://docs.hindsight.ai/cloud/getting-started/). Se precisar autenticar, configure uma chave com permissão para criar e configurar bancos no ambiente do Pi. No menu, informe **o nome da variável** (por exemplo, `HINDSIGHT_API_KEY`), não o valor da chave.
+1. **Conecte o Hindsight uma vez.** Rode `/agents connect`. O Dolphin procura o serviço na porta local padrão (`127.0.0.1:8888`). Se ele estiver pronto, escolha **Usar Hindsight local detectado** sem digitar URL. Se não estiver rodando nessa porta, abra o guia oficial pelo menu, tente detectar de novo ou escolha **Usar Hindsight Cloud** / **Informar URL ou credencial**. Nada é instalado automaticamente. Para um servidor autenticado, coloque a chave no ambiente do Pi e informe **só o nome da variável** no menu (por exemplo, `HINDSIGHT_API_KEY`). A chave precisa ter permissão para criar e configurar bancos.
 2. **Crie e ative um agente.** Abra `/agents` → **Criar agente**, digite um ID como `atlas` e confirme a ativação. O Dolphin cria e configura o banco; você não precisa criá-lo na mão. O rodapé mostra `Dolphin: atlas`.
 3. **Dê contexto e um objetivo.** Experimente os dois comandos abaixo. O primeiro adiciona o fato sem iniciar uma chamada ao modelo. O segundo inicia o trabalho se o Pi estiver livre e o Dolphin não estiver pausado.
 
@@ -39,7 +39,7 @@ Use `/dolphin status` para conferir o estado. Se já houver contexto suficiente,
 | Comando | O que faz |
 | --- | --- |
 | `/agents` | Abre o menu para conectar o Hindsight, criar, escolher ou remover agentes. |
-| `/agents connect` | Salva a conexão padrão para agentes novos. Não muda o banco nem a credencial dos perfis anteriores. |
+| `/agents connect` | Detecta o Hindsight local ou abre o assistente de conexão. Salva a conexão padrão para agentes novos, sem alterar os anteriores. |
 | `/agents create` | Pede o ID e cria um banco dedicado. Se falhar, repita com o mesmo ID para tentar o mesmo banco. |
 | `/agents list` | Lista os agentes disponíveis e identifica o ativo. |
 | `/agents use <id>` | Abre uma sessão nova quando você troca de agente, sem levar a conversa anterior. |

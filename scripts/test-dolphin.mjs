@@ -5,14 +5,30 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
+import { detectLocalHindsight, HINDSIGHT_INSTALL_GUIDE, openHindsightGuide } from "../lib/hindsight.ts";
 
 const install = join(homedir(), ".pi/agent/install");
 const modules = process.env.PI_NODE_MODULES || join(install, "releases",
   (await readFile(join(install, "current-version"), "utf8")).trim(), "node_modules");
 const memoryBanks = new Map(), callsToMemory = [];
 let fail = "";
+let localState = "offline";
+const validLocalSpec = {
+  info: { title: "Hindsight HTTP API" },
+  paths: { "/v1/default/banks/{bank_id}/memories/recall": { post: {} }, "/v1/default/banks/{bank_id}/consolidate": { post: {} } },
+};
 const request = (url, options) => {
   const u = new URL(url);
+  if (u.origin === "http://127.0.0.1:8888") {
+    assert.equal(options.redirect, "error");
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.method, undefined, "detection is read-only");
+    if (localState === "offline") throw new Error("connection refused");
+    if (u.pathname === "/openapi.json") return Response.json(localState === "unrelated" ? { info: { title: "Other HTTP API" }, paths: {} } : validLocalSpec);
+    if (u.pathname === "/health") return Response.json({ status: localState === "ready" ? "healthy" : "unhealthy" },
+      { status: localState === "ready" ? 200 : 503 });
+    throw Error(u.pathname);
+  }
   assert.equal(u.origin, "http://127.0.0.1:9911", "network disabled outside Hindsight fake");
   const [, bank, route] = u.pathname.match(/^\/v1\/default\/banks\/([^/]+)(.*)$/);
   const body = options.body && JSON.parse(options.body);
@@ -326,7 +342,7 @@ test("Pi agent menu creates, switches, resumes and removes isolated profiles", {
   assert.equal(app.footer.get("bdi-agent"), "<muted>Dolphin: sem agente</muted>");
   process.env.BDI_TEST_PROVISION_KEY = "synthetic-test-key";
   t.after(() => { delete process.env.BDI_TEST_PROVISION_KEY; });
-  app.selections.push("Conectar Hindsight");
+  app.selections.push("Conectar Hindsight", "Informar URL ou credencial");
   app.inputs.push("http://127.0.0.1:9911", "BDI_TEST_PROVISION_KEY");
   await app.run("/agents");
   app.selections.push("Criar agente");
@@ -386,10 +402,40 @@ test("Pi agent menu creates, switches, resumes and removes isolated profiles", {
   assert.equal(app.session.sessionManager.getSessionFile(), oldFile);
 });
 
+test("Hindsight setup recognizes the official local API without asking for its URL", { timeout: 10000 }, async t => {
+  const app = await open(t, [], [], undefined, undefined, undefined, true);
+  localState = "ready";
+  try {
+    app.selections.push("Usar Hindsight local detectado (porta 8888)");
+    await app.run("/agents connect");
+    assert.deepEqual(JSON.parse(await readFile(app.catalog, "utf8")).connection, { url: "http://127.0.0.1:8888" });
+  } finally { localState = "offline"; }
+});
+test("local detection distinguishes missing or foreign services from unready Hindsight", async () => {
+  try {
+    for (const [state, expected] of [["offline", "unknown"], ["unrelated", "unknown"], ["unready", "unready"], ["ready", "ready"]]) {
+      localState = state;
+      assert.equal(await detectLocalHindsight(), expected);
+    }
+  } finally { localState = "offline"; }
+});
+test("installation guide uses a fixed official URL and handles a missing browser", async () => {
+  const calls = [];
+  for (const platform of ["darwin", "linux", "win32"]) {
+    assert.equal(await openHindsightGuide(async (cmd, args) => { calls.push([cmd, ...args]); return { code: 0 }; }, platform), true);
+  }
+  assert.deepEqual(calls, [
+    ["open", HINDSIGHT_INSTALL_GUIDE], ["xdg-open", HINDSIGHT_INSTALL_GUIDE],
+    ["rundll32.exe", "url.dll,FileProtocolHandler", HINDSIGHT_INSTALL_GUIDE],
+  ]);
+  assert.equal(await openHindsightGuide(async () => { throw Error("no browser"); }, "linux"), false);
+});
+
 test("provisioning failure retries the same bank and preserves preexisting profiles", { timeout: 10000 }, async t => {
   const app = await open(t, [], [], undefined, undefined, undefined, true);
   const legacy = { uid: randomUUID(), id: "legado", responsibility: "Legacy", url: "https://old.example", bank: "old-bank", keyEnv: "OLD_KEY" };
   await writeFile(app.catalog, JSON.stringify({ version: 1, profiles: [legacy] }));
+  app.selections.push("Informar URL ou credencial");
   app.inputs.push("http://127.0.0.1:9911", "", "novo");
   fail = "/config";
   try { await app.run("/agents create"); } finally { fail = ""; }

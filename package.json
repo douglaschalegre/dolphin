@@ -1,6 +1,6 @@
 {
   "name": "@douglaschalegre/dolphin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Dolphin for Pi: agent profiles, goals and Hindsight memory.",
   "type": "module",
   "keywords": [
@@ -16,7 +16,8 @@
     "lib/agents.ts",
     "lib/hindsight.ts",
     "assets/icon.svg",
-    "assets/dolphin-c4.svg"
+    "assets/dolphin-c4.svg",
+    "CHANGELOG.md"
   ],
   "pi": {
     "extensions": [

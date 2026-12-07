@@ -3,6 +3,34 @@ import { setTimeout as sleep } from "node:timers/promises";
 export type Evidence = { id: string; text: string; at: string; source: "user" | "agent" };
 export type Belief = { id: string; text: string; sourceFactIds: string[] };
 
+export const LOCAL_HINDSIGHT = "http://127.0.0.1:8888";
+export const HINDSIGHT_CLOUD = "https://api.hindsight.ai";
+export const HINDSIGHT_INSTALL_GUIDE = "https://hindsight.ai/oss/developer/installation";
+
+export async function detectLocalHindsight(fetcher = globalThis.fetch): Promise<"ready" | "unready" | "unknown"> {
+  const options: RequestInit = { redirect: "error", signal: AbortSignal.timeout(1800), headers: { Accept: "application/json" } };
+  try {
+    const response = await fetcher(LOCAL_HINDSIGHT + "/openapi.json", options);
+    if (!response.ok) return "unknown";
+    const spec = await response.json();
+    if (!/hindsight/i.test(spec?.info?.title ?? "") ||
+        !spec.paths?.["/v1/default/banks/{bank_id}/memories/recall"]?.post ||
+        !spec.paths?.["/v1/default/banks/{bank_id}/consolidate"]?.post) return "unknown";
+    try {
+      const health = await fetcher(LOCAL_HINDSIGHT + "/health", options);
+      return health.ok && (await health.json())?.status === "healthy" ? "ready" : "unready";
+    } catch { return "unready"; }
+  } catch { return "unknown"; }
+}
+
+// Only opens a fixed official documentation URL, never executes a command copied from docs.
+export async function openHindsightGuide(exec: (program: string, args: string[]) => Promise<{ code: number }>, platform = process.platform) {
+  const [program, args] = platform === "darwin" ? ["open", [HINDSIGHT_INSTALL_GUIDE]] :
+    platform === "win32" ? ["rundll32.exe", ["url.dll,FileProtocolHandler", HINDSIGHT_INSTALL_GUIDE]] :
+      ["xdg-open", [HINDSIGHT_INSTALL_GUIDE]];
+  try { return (await exec(program, args)).code === 0; } catch { return false; }
+}
+
 export function hindsightConfig(env = process.env) {
   const base = env.BDI_HINDSIGHT_URL?.trim();
   const bank = env.BDI_HINDSIGHT_BANK?.trim();
