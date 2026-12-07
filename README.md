@@ -15,11 +15,19 @@ O Pi continua responsável pelo modelo, pelas ferramentas e pelo histórico da s
 Com o Pi instalado (testado com **Pi 1.5.2**, **Node.js 22.19+**):
 
 ```sh
-pi install git:github.com/douglaschalegre/dolphin@v0.1.3
+pi install git:github.com/douglaschalegre/dolphin
 pi
 ```
 
-A versão fica fixada nessa tag. Se costumava carregar a extensão com `pi -e`, abra o Pi sem esse argumento depois de instalar o pacote, para não carregar duas cópias.
+Sem uma tag, o Pi instala a partir do branch padrão (`main`). Para buscar mudanças novas desse pacote:
+
+```sh
+pi update git:github.com/douglaschalegre/dolphin
+```
+
+Para fixar uma versão específica, escolha uma tag na [página de releases](https://github.com/douglaschalegre/dolphin/releases) e acrescente `@<tag>` ao comando de instalação. Se você já instalou com uma tag e quer passar a acompanhar o `main`, rode novamente o comando de instalação sem a tag.
+
+Se costumava carregar a extensão com `pi -e`, abra o Pi sem esse argumento depois de instalar o pacote, para não carregar duas cópias.
 
 ## Começar em três passos
 
