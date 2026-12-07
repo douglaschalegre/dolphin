@@ -15,7 +15,7 @@ O Pi continua responsável pelo modelo, pelas ferramentas e pelo histórico da s
 Com o Pi instalado (testado com **Pi 1.5.2**, **Node.js 22.19+**):
 
 ```sh
-pi install git:github.com/douglaschalegre/dolphin@v0.1.1
+pi install git:github.com/douglaschalegre/dolphin@v0.1.2
 pi
 ```
 
@@ -44,7 +44,7 @@ Use `/dolphin status` para conferir o estado. Se já houver contexto suficiente,
 | `/agents list` | Lista os agentes disponíveis e identifica o ativo. |
 | `/agents use <id>` | Abre uma sessão nova quando você troca de agente, sem levar a conversa anterior. |
 | `/agents remove <id>` | Após confirmação, remove o perfil local. Não apaga o banco do Hindsight nem o histórico do Pi. |
-| `/belief <fato>` | Adiciona um fato ao estado da sessão e o deixa pendente para a próxima compactação. Requer um agente conectado. |
+| `/belief <fato>` | Adiciona um fato ao estado da sessão e o deixa pendente até a compactação ou o encerramento da sessão. Requer um agente conectado. |
 | `/desire <objetivo>` | Registra um resultado a alcançar. O agente pode escolher e avaliar ações para chegar lá. |
 | `/intention <ação>` | Registra uma ação específica para o agente executar. Não precisa estar ligada a um objetivo. |
 | `/dolphin` ou `/dolphin status` | Mostra o agente, a memória usada, objetivos, compromissos e evidências da sessão. |
@@ -57,14 +57,14 @@ Use `/dolphin status` para conferir o estado. Se já houver contexto suficiente,
 
 ![Diagrama C4 do Dolphin: o Pi executa a extensão localmente e mantém os perfis e a sessão. O Hindsight guarda um banco separado por perfil, e o Pi se comunica com o provedor de modelo.](assets/dolphin-c4.svg)
 
-O Dolphin roda dentro do Pi, sem processo separado. Os perfis e o histórico ficam na máquina; o Hindsight mantém a memória de longo prazo. Ao montar o contexto, a extensão consulta apenas o banco do agente ativo. Antes da compactação, ela envia as evidências selecionadas para consolidação.
+O Dolphin roda dentro do Pi, sem processo separado. Os perfis e o histórico ficam na máquina; o Hindsight mantém a memória de longo prazo. Ao montar o contexto, a extensão consulta apenas o banco do agente ativo. Antes da compactação e ao encerrar a sessão, ela envia as evidências selecionadas para consolidação.
 
 ## Memória e privacidade
 
 - Cada agente usa um banco distinto na mesma conexão Hindsight. Isso separa os dados usados por cada perfil, **não** as permissões do shell ou da chave compartilhada.
-- Na compactação, o Dolphin envia as **evidências selecionadas**, não o histórico completo da sessão. Por padrão, são os fatos de `/belief`. Com `DOLPHIN_HINDSIGHT_LEARN=1`, o agente também pode selecionar evidências curtas. O Dolphin desativa a consolidação automática nos bancos que cria.
+- Na compactação ou ao encerrar a sessão normalmente, o Dolphin envia as **evidências selecionadas**, não o histórico completo da sessão. Por padrão, são os fatos de `/belief`. Com `DOLPHIN_HINDSIGHT_LEARN=1`, o agente também pode selecionar evidências curtas. O Dolphin desativa a consolidação automática nos bancos que cria.
 - Para recuperar memória, a extensão envia ao Hindsight uma consulta curta baseada no pedido atual e no trabalho pendente. Use uma instância autorizada a receber essas informações. Sem um agente selecionado, a sessão não consulta nem grava memória.
-- A conexão e os perfis ficam na configuração local do Pi, fora do repositório. O valor da chave não é salvo pelo Dolphin. Se a sincronização falhar, a evidência fica pendente para a próxima compactação da sessão.
+- A conexão e os perfis ficam na configuração local do Pi, fora do repositório. O valor da chave não é salvo pelo Dolphin. Se a sincronização falhar ou atingir o limite de 8 segundos no encerramento, o progresso fica salvo na sessão. Ao retomá-la, a próxima compactação ou o próximo encerramento tenta continuar de onde parou. `/reload` não sincroniza a memória.
 
 ## Desenvolvimento
 

@@ -1,6 +1,6 @@
 {
   "name": "@douglaschalegre/dolphin",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Dolphin for Pi: agent profiles, goals and Hindsight memory.",
   "type": "module",
   "keywords": [

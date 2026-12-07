@@ -1,5 +1,5 @@
-import { getAgentDir, getMarkdownTheme, type AgentToolResult, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { HStack, isViewportTUI, Key, Markdown, Text, type Component } from "@earendil-works/pi-tui";
+import { FooterComponent, getAgentDir, getMarkdownTheme, type AgentToolResult, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Container, HStack, isViewportTUI, Key, Markdown, Text, type Component } from "@earendil-works/pi-tui";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { agentRegistry, profileMemory, SESSION_AGENT, type AgentProfile } from "../lib/agents.ts";
@@ -12,7 +12,8 @@ type State = { beliefs: string[]; desires: Item[]; intentions: Intention[]; obse
 const BDI_TOOLS = ["dolphin_intend", "dolphin_evaluate", "dolphin_learn"];
 const MAX_ATTEMPTS = 2;
 const MAX_TURNS = 20;
-const AGENT_STATUS = "bdi-agent";
+const MEMORY_SYNC_TIMEOUT_MS = 8_000;
+const FOOTER_HOOK = "dolphin-footer";
 
 export default function dolphin(pi: ExtensionAPI) {
   pi.registerMessageRenderer("bdi", (message, { outputPad }) => new Markdown(
@@ -48,14 +49,33 @@ export default function dolphin(pi: ExtensionAPI) {
     pi.sendMessage({ customType: "bdi", content, details: structuredClone(state), display: true }, { triggerTurn: false });
   }
 
-  function renderAgentStatus(ctx: ExtensionContext) {
+  function installFooterAccent(ctx: ExtensionContext) {
     if (ctx.mode !== "tui") return;
-    const label = activeProfile ? "Dolphin: " + activeProfile.id : "Dolphin: sem agente";
-    ctx.ui.setStatus(AGENT_STATUS, ctx.ui.theme.fg(activeProfile ? "accent" : "muted", label));
+    // Pi exposes the TUI through a widget, but doesn't offer a per-segment footer style.
+    // Decorate only the native footer instance when present; leave custom footers alone.
+    ctx.ui.setWidget(FOOTER_HOOK, (tui, theme) => {
+      const footer = tui.children.flatMap(child => child instanceof Container ? child.children : [child])
+        .find(child => child instanceof FooterComponent);
+      const invisible = { render: () => [], invalidate() {} };
+      if (!footer) return invisible;
+
+      const original = footer.render;
+      const render = (width: number) => {
+        const lines = original.call(footer, width);
+        if (!activeProfile || !lines[0]) return lines;
+        const label = "Dolphin · " + activeProfile.id;
+        const title = " • " + label;
+        const index = lines[0].lastIndexOf(title);
+        if (index < 0 || ctx.sessionManager.getSessionName() !== label) return lines;
+        const start = index + title.length - label.length;
+        return [lines[0].slice(0, start) + theme.fg("accent", label) + lines[0].slice(start + label.length), ...lines.slice(1)];
+      };
+      footer.render = render;
+      return { ...invisible, dispose() { if (footer.render === render) footer.render = original; } };
+    }, { placement: "belowEditor" });
   }
 
   function render(ctx: ExtensionContext) {
-    renderAgentStatus(ctx);
     refreshDrawer?.();
     const intention = state.intentions.find(item => item.status === "active") ?? state.intentions.find(pending);
     const desires = unadoptedDesires().filter(pending);
@@ -158,7 +178,6 @@ export default function dolphin(pi: ExtensionAPI) {
     memoryScope = next && JSON.stringify([next.endpoint, selected?.uid ?? next.agent]);
     cached = undefined;
     lastRecallWarning = false;
-    renderAgentStatus(ctx);
   }
   const queueType = "bdi-hindsight-evidence";
   const batchType = "bdi-hindsight-batch";
@@ -191,20 +210,21 @@ export default function dolphin(pi: ExtensionAPI) {
     writeEntry(queueType, { id: randomUUID(), text, at: new Date().toISOString(), source } satisfies Evidence);
     syncBeliefs(ctx);
   }
-  pi.on("session_before_compact", async (event, ctx) => {
+  async function flushEvidence(ctx: ExtensionContext, signal: AbortSignal, drain = false) {
     refreshProfile(ctx);
     const backend = memory;
-    if (!backend) return;
-    const pendingItems = pendingEvidence(ctx);
-    if (!pendingItems.length) return;
-    const signal = AbortSignal.any([event.signal, AbortSignal.timeout(8000)]);
-    let batch = batches(ctx).find(x => !x.done);
-    if (!batch) {
-      batch = { id: randomUUID(), ids: pendingItems.slice(0, 20).map(x => x.id), retained: false };
-      writeEntry(batchType, batch);
-    }
-    const save = (next: Batch) => { batch = next; writeEntry(batchType, next); };
-    try {
+    if (!backend) return false;
+    let flushed = false;
+    do {
+      const pendingItems = pendingEvidence(ctx);
+      if (!pendingItems.length) break;
+      signal.throwIfAborted();
+      let batch = batches(ctx).find(x => !x.done);
+      if (!batch) {
+        batch = { id: randomUUID(), ids: pendingItems.slice(0, 20).map(x => x.id), retained: false };
+        writeEntry(batchType, batch);
+      }
+      const save = (next: Batch) => { batch = next; writeEntry(batchType, next); };
       if (!batch.retained) {
         const ids = new Set(batch.ids);
         await backend.retain(pendingItems.filter(x => ids.has(x.id)), signal);
@@ -219,11 +239,19 @@ export default function dolphin(pi: ExtensionAPI) {
         throw new Error("Consolidação falhou.");
       }
       save({ ...batch, done: true });
+      flushed = true;
       cached = undefined;
-      syncBeliefs(ctx);
-      render(ctx);
+    } while (drain);
+    return flushed;
+  }
+  pi.on("session_before_compact", async (event, ctx) => {
+    try {
+      if (await flushEvidence(ctx, AbortSignal.any([event.signal, AbortSignal.timeout(MEMORY_SYNC_TIMEOUT_MS)]))) {
+        syncBeliefs(ctx);
+        render(ctx);
+      }
     } catch {
-      if (!event.signal.aborted) ctx.ui.notify("Memória Hindsight pendente; nova tentativa na próxima compactação.", "warning");
+      if (!event.signal.aborted) ctx.ui.notify("Memória Hindsight pendente; nova tentativa na próxima sincronização.", "warning");
     }
     // Pi retains ownership of its native context summary.
   });
@@ -244,6 +272,7 @@ export default function dolphin(pi: ExtensionAPI) {
     hideDrawer(ctx);
     state = { beliefs: [], desires: [], intentions: [], observations: [], paused: false, reason: "" };
     refreshProfile(ctx);
+    installFooterAccent(ctx);
     cached = undefined;
     lastRecallWarning = false;
     syncBeliefs(ctx);
@@ -254,8 +283,13 @@ export default function dolphin(pi: ExtensionAPI) {
   }
   pi.on("session_start", reset);
   pi.on("session_tree", reset);
-  pi.on("session_shutdown", (_event, ctx) => {
-    if (ctx.mode === "tui") ctx.ui.setStatus(AGENT_STATUS, undefined);
+  pi.on("session_shutdown", async (event, ctx) => {
+    if (event.reason !== "reload") {
+      // Pi can exit sooner if the terminal disappears, so checkpoint each completed step.
+      try { await flushEvidence(ctx, AbortSignal.timeout(MEMORY_SYNC_TIMEOUT_MS), true); }
+      catch { /* Checkpoints stay in the session for a later attempt. */ }
+    }
+    if (ctx.mode === "tui") ctx.ui.setWidget(FOOTER_HOOK, undefined);
     hideDrawer(ctx);
     ctx.ui.setWidget("bdi", undefined);
     ctx.ui.setWidget("bdi-intention", undefined);

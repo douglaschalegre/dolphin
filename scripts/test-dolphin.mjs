@@ -56,10 +56,10 @@ const request = (url, options) => {
 };
 globalThis.fetch = async (url, options) => request(url, options);
 const load = (name) => import(pathToFileURL(join(resolve(modules), "@earendil-works", name, "dist/index.js")).href);
-const { AgentSessionRuntime, createAgentSession, CustomMessageComponent, DefaultResourceLoader, initTheme, ModelRuntime, SessionManager, SettingsManager } = await load("pi-coding-agent");
+const { AgentSessionRuntime, createAgentSession, CustomMessageComponent, DefaultResourceLoader, FooterComponent, initTheme, ModelRuntime, SessionManager, SettingsManager } = await load("pi-coding-agent");
 initTheme("dark", false);
 const { fauxProvider, fauxAssistantMessage: answer, fauxToolCall: call } = await load("pi-ai");
-const { visibleWidth, stripTerminalSequences, sliceByColumn, TuiAltScreen, Text, VStack, ScrollView } = await load("pi-tui");
+const { Container, visibleWidth, stripTerminalSequences, sliceByColumn, TuiAltScreen, Text, VStack, ScrollView } = await load("pi-tui");
 const { renderLayoutFrame } = await import(pathToFileURL(join(resolve(modules), "@earendil-works/pi-tui/dist/layout.js")).href);
 
 function drawerFixture() {
@@ -114,10 +114,10 @@ async function open(t, responses, factories = [], project, drawerTui, bankName, 
     assert(loader.getExtensions().extensions.some(e => e.path === extension));
     return { ...await createAgentSession({ cwd: temp, agentDir: temp, resourceLoader: loader,
       modelRuntime: runtime, model: faux.getModel(), thinkingLevel: "off", settingsManager, sessionStartEvent,
-      sessionManager, tools: ["read", "write", "probe_wait", "dolphin_intend", "dolphin_evaluate"] }), services: { agentDir: temp, cwd: temp }, diagnostics: [] };
+      sessionManager, tools: ["read", "write", "probe_wait", "dolphin_intend", "dolphin_evaluate"] }), services: { agentDir: temp, cwd: temp, modelRuntime: runtime }, diagnostics: [] };
   };
   ({ session } = await make({ sessionManager: initial }));
-  const host = new AgentSessionRuntime(session, { agentDir: temp, cwd: temp }, make);
+  const host = new AgentSessionRuntime(session, { agentDir: temp, cwd: temp, modelRuntime: runtime }, make);
   const errors = [];
   const widgets = [];
   const intentionWidgets = [];
@@ -125,13 +125,25 @@ async function open(t, responses, factories = [], project, drawerTui, bankName, 
   const notices = [];
   const footer = new Map();
   const drawerColors = [];
-  let drawerWidget;
+  let drawerWidget, footerWidget;
+  const nativeFooter = new FooterComponent();
+  const parent = new Container();
+  parent.addChild(nativeFooter);
+  nativeFooter.render = () => {
+    const title = session.sessionManager.getSessionName();
+    return ["~/project (main)" + (title ? " • " + title : ""), "1.4% • test-model", "Other extension"];
+  };
   const inputs = [], selections = [], confirms = [];
-  t.after(() => drawerWidget?.dispose?.());
+  t.after(() => { drawerWidget?.dispose?.(); footerWidget?.dispose?.(); });
   const uiContext = { theme: { fg: (color, text) => `<${color}>${text}</${color}>` },
       setWorkingMessage: message => workingMessages.push(message),
       setStatus: (key, value) => value === undefined ? footer.delete(key) : footer.set(key, value),
       setWidget: (key, lines, options) => {
+        if (key === "dolphin-footer") {
+          footerWidget?.dispose?.();
+          footerWidget = typeof lines === "function" ? lines({ children: [parent] }, uiContext.theme) : undefined;
+          assert.deepEqual(footerWidget?.render(), footerWidget ? [] : undefined);
+        }
         if (key === "bdi-drawer") {
           drawerWidget?.dispose?.();
           drawerWidget = typeof lines === "function" ? lines(drawerTui, { fg: (color, text) => { drawerColors.push({ color, text }); return text; }, bg: (_color, text) => text, bold: text => text }) : undefined;
@@ -170,7 +182,7 @@ async function open(t, responses, factories = [], project, drawerTui, bankName, 
   const statusRenderer = loader.getExtensions().extensions.find(e => e.path === extension).messageRenderers.get("bdi");
   const shortcut = loader.getExtensions().extensions.find(e => e.path === extension).shortcuts.get("ctrl+alt+b");
   const toggleShortcut = () => shortcut.handler({ mode: drawerTui ? "tui" : "print", ui: uiContext });
-  return { get session() { return session; }, host, inputs, selections, confirms, catalog, footer, temp, faux, state, run, originalTools, errors, widgets, intentionWidgets, workingMessages, notices, drawerColors, statusRenderer, toggleShortcut, bank };
+  return { get session() { return session; }, host, inputs, selections, confirms, catalog, footer, nativeFooter, temp, faux, state, run, originalTools, errors, widgets, intentionWidgets, workingMessages, notices, drawerColors, statusRenderer, toggleShortcut, bank };
 }
 
 test("drawer reserves its own column and restores chat width on close and reload", { timeout: 10000 }, async t => {
@@ -298,7 +310,7 @@ async function compactHook(app) {
     branchEntries: [], preparation: { messagesToSummarize: [] }, signal: new AbortController().signal });
 }
 
-test("beliefs flush only at compaction, with independent banks and readable prior traces", { timeout: 10000 }, async t => {
+test("compaction flushes beliefs with independent banks and readable prior traces", { timeout: 10000 }, async t => {
   const a = await open(t, [answer("work before compaction"), answer("work after compaction"), answer("work revised")], [], undefined, undefined, "work");
   await a.run("/belief Atlas bloqueado");
   assert.deepEqual((await a.state()).beliefs, ["Atlas bloqueado"]);
@@ -324,6 +336,47 @@ test("beliefs flush only at compaction, with independent banks and readable prio
   assert.equal(callsToMemory.filter(x => x.bank === "work" && x.route === "/memories").length, 2);
 });
 
+test("quit flushes the pending batches without needing a context summary or an LLM turn", { timeout: 10000 }, async t => {
+  const app = await open(t, [], [], undefined, undefined, "quit-flush");
+  for (let i = 0; i < 21; i++) await app.run("/belief Evidence " + i);
+  const writes = () => callsToMemory.filter(x => x.bank === app.bank && x.route === "/memories");
+  assert.equal(writes().length, 0);
+  await app.host.dispose();
+  assert.deepEqual(writes().map(x => x.body.items.length), [20, 1]);
+  const branch = app.session.sessionManager.getBranch();
+  assert.equal(branch.filter(x => x.type === "custom" && x.customType === "bdi-hindsight-batch" && x.data.value.done).length, 2);
+  assert.equal(branch.some(x => x.type === "compaction"), false);
+  assert.equal(app.faux.state.callCount, 0);
+  assert.deepEqual(app.errors, []);
+});
+
+test("reload leaves memory pending; quit retries consolidation without sending retained evidence again", { timeout: 10000 }, async t => {
+  const app = await open(t, [], [], undefined, undefined, "quit-retry");
+  await app.run("/belief Evidence to retry");
+  const flush = reason => app.session.extensionRunner.emit({ type: "session_shutdown", reason });
+  const writes = () => callsToMemory.filter(x => x.bank === app.bank && x.route === "/memories");
+  await flush("reload");
+  assert.equal(writes().length, 0);
+  fail = "/consolidate";
+  try { await flush("quit"); } finally { fail = ""; }
+  assert.equal(writes().length, 1);
+  const branch = () => app.session.sessionManager.getBranch().filter(x => x.type === "custom" && x.customType === "bdi-hindsight-batch");
+  assert.equal(branch().at(-1).data.value.retained, true);
+  assert.equal(branch().at(-1).data.value.done, undefined);
+  await app.host.dispose();
+  assert.equal(writes().length, 1);
+  assert.equal(branch().at(-1).data.value.done, true);
+});
+
+test("replacing the session flushes the outgoing agent's bank", { timeout: 10000 }, async t => {
+  const app = await open(t, [], [], undefined, undefined, "quit-replace");
+  await app.run("/belief Outgoing session evidence");
+  const previous = app.session.sessionManager.getSessionId();
+  assert.equal((await app.host.newSession({})).cancelled, false);
+  assert.notEqual(app.session.sessionManager.getSessionId(), previous);
+  assert.equal(callsToMemory.filter(x => x.bank === app.bank && x.route === "/memories").length, 1);
+});
+
 test("Pi /compact path reaches Hindsight and keeps native summary", { timeout: 10000 }, async t => {
   const app = await open(t, [answer("First reply."), answer("Second reply."), answer("Native summary."), answer("Native prefix.")], [], undefined, undefined, "native");
   await app.run("First message about Atlas.");
@@ -339,7 +392,7 @@ test("Pi /compact path reaches Hindsight and keeps native summary", { timeout: 1
 test("Pi agent menu creates, switches, resumes and removes isolated profiles", { timeout: 10000 }, async t => {
   const app = await open(t, [answer("work output"), answer("personal output"), answer("work again")], [], undefined, undefined, undefined, true);
   const first = app.session.sessionManager.getSessionId();
-  assert.equal(app.footer.get("bdi-agent"), "<muted>Dolphin: sem agente</muted>");
+  assert.equal(app.footer.has("bdi-agent"), false);
   process.env.BDI_TEST_PROVISION_KEY = "synthetic-test-key";
   t.after(() => { delete process.env.BDI_TEST_PROVISION_KEY; });
   app.selections.push("Conectar Hindsight", "Informar URL ou credencial");
@@ -349,7 +402,7 @@ test("Pi agent menu creates, switches, resumes and removes isolated profiles", {
   app.inputs.push("empresa-x");
   app.confirms.push(true);
   await app.run("/agents");
-  assert.equal(app.footer.get("bdi-agent"), "<accent>Dolphin: empresa-x</accent>");
+  assert.equal(app.footer.has("bdi-agent"), false);
   assert.notEqual(app.session.sessionManager.getSessionId(), first, app.notices.join(" | "));
   await app.run("/belief Atlas confidencial da empresa");
   await app.run("Reveja Atlas da empresa");
@@ -374,14 +427,21 @@ test("Pi agent menu creates, switches, resumes and removes isolated profiles", {
   app.selections.push("Escolher agente", "pessoal");
   await app.run("/agents");
   assert.notEqual(app.session.sessionManager.getSessionFile(), oldFile);
-  assert.equal(app.footer.get("bdi-agent"), "<accent>Dolphin: pessoal</accent>");
+  assert.equal(app.footer.has("bdi-agent"), false);
+  assert.deepEqual(app.nativeFooter.render(100), [
+    "~/project (main) • <accent>Dolphin · pessoal</accent>",
+    "1.4% • test-model",
+    "Other extension",
+  ]);
+  app.session.sessionManager.appendSessionInfo("Título escolhido");
+  assert.equal(app.nativeFooter.render(100)[0], "~/project (main) • Título escolhido");
   assert(!JSON.stringify(app.session.messages).includes("confidencial"));
   await app.run("Reveja Atlas pessoal");
   assert.deepEqual((await app.state()).beliefs, []);
   assert(callsToMemory.some(x => x.bank === personalBank && x.route === "/memories/recall"));
   assert(!callsToMemory.some(x => x.bank === personalBank && JSON.stringify(x.body).includes("confidencial")));
   await app.host.switchSession(oldFile);
-  assert.equal(app.footer.get("bdi-agent"), "<accent>Dolphin: empresa-x</accent>");
+  assert.equal(app.footer.has("bdi-agent"), false);
   await app.run("Reveja Atlas da empresa");
   assert.deepEqual((await app.state()).beliefs, ["Atlas confidencial da empresa"]);
   const status = app.session.messages.findLast(m => m.role === "custom" && m.customType === "bdi");
@@ -394,7 +454,7 @@ test("Pi agent menu creates, switches, resumes and removes isolated profiles", {
   assert(JSON.parse(await readFile(app.catalog, "utf8")).profiles.some(x => x.id === "empresa-x"));
   await app.run("/agents remove empresa-x");
   assert(!JSON.parse(await readFile(app.catalog, "utf8")).profiles.some(x => x.id === "empresa-x"));
-  assert.equal(app.footer.get("bdi-agent"), "<muted>Dolphin: sem agente</muted>");
+  assert.equal(app.footer.has("bdi-agent"), false);
   assert(memoryBanks.get(workBank).observations.length, "remote bank unchanged");
   assert.deepEqual((await app.state()).beliefs, []);
   await app.run("/agents use empresa-x");
