@@ -59,7 +59,7 @@ const load = (name) => import(pathToFileURL(join(resolve(modules), "@earendil-wo
 const { AgentSessionRuntime, createAgentSession, CustomMessageComponent, DefaultResourceLoader, FooterComponent, initTheme, ModelRuntime, SessionManager, SettingsManager } = await load("pi-coding-agent");
 initTheme("dark", false);
 const { fauxProvider, fauxAssistantMessage: answer, fauxToolCall: call } = await load("pi-ai");
-const { Container, visibleWidth, stripTerminalSequences, sliceByColumn, TuiAltScreen, Text, VStack, ScrollView } = await load("pi-tui");
+const { Container, getKeybindings, visibleWidth, stripTerminalSequences, sliceByColumn, TuiAltScreen, Text, VStack, ScrollView } = await load("pi-tui");
 const { renderLayoutFrame } = await import(pathToFileURL(join(resolve(modules), "@earendil-works/pi-tui/dist/layout.js")).href);
 
 function drawerFixture() {
@@ -133,7 +133,7 @@ async function open(t, responses, factories = [], project, drawerTui, bankName, 
     const title = session.sessionManager.getSessionName();
     return ["~/project (main)" + (title ? " • " + title : ""), "1.4% • test-model", "Other extension"];
   };
-  const inputs = [], selections = [], confirms = [], confirmPrompts = [];
+  const inputs = [], selections = [], confirms = [], confirmPrompts = [], customInputs = [], customFrames = [];
   t.after(() => { drawerWidget?.dispose?.(); footerWidget?.dispose?.(); });
   const uiContext = { theme: { fg: (color, text) => `<${color}>${text}</${color}>` },
       setWorkingMessage: message => workingMessages.push(message),
@@ -155,7 +155,22 @@ async function open(t, responses, factories = [], project, drawerTui, bankName, 
         const answer = selections.shift();
         assert(answer === undefined || items.includes(answer), JSON.stringify(items));
         return answer;
-      }, confirm: async (title, message) => { confirmPrompts.push({ title, message }); return confirms.shift() ?? false; } };
+      }, confirm: async (title, message) => { confirmPrompts.push({ title, message }); return confirms.shift() ?? false; },
+      custom: async factory => {
+        let result;
+        const theme = { fg: (_color, text) => text, bold: text => text };
+        const widget = await factory({ requestRender() {} }, theme, getKeybindings(), value => { result = value; });
+        customFrames.push(widget.render(110).join("\n"));
+        const keys = customInputs.shift();
+        assert(keys, "expected explicit keys for the beta dialog");
+        for (const key of keys) {
+          widget.handleInput(key);
+          if (result !== undefined) break;
+          customFrames.push(widget.render(110).join("\n"));
+        }
+        assert(result !== undefined, "keys must close the beta dialog");
+        return result;
+      } };
   async function bind(next) {
     session = next;
     await session.bindExtensions({ onError: error => errors.push(error),
@@ -182,7 +197,7 @@ async function open(t, responses, factories = [], project, drawerTui, bankName, 
   const statusRenderer = loader.getExtensions().extensions.find(e => e.path === extension).messageRenderers.get("bdi");
   const shortcut = loader.getExtensions().extensions.find(e => e.path === extension).shortcuts.get("ctrl+alt+b");
   const toggleShortcut = () => shortcut.handler({ mode: drawerTui ? "tui" : "print", ui: uiContext });
-  return { get session() { return session; }, host, inputs, selections, confirms, confirmPrompts, catalog, footer, nativeFooter, temp, faux, state, run, originalTools, errors, widgets, intentionWidgets, workingMessages, notices, drawerColors, statusRenderer, toggleShortcut, bank };
+  return { get session() { return session; }, host, inputs, selections, confirms, confirmPrompts, customInputs, customFrames, catalog, footer, nativeFooter, temp, faux, state, run, originalTools, errors, widgets, intentionWidgets, workingMessages, notices, drawerColors, statusRenderer, toggleShortcut, bank };
 }
 
 test("drawer reserves its own column and restores chat width on close and reload", { timeout: 10000 }, async t => {
@@ -383,19 +398,20 @@ test("Dolphin beta toggles a draft and applies only one confirmation when saving
   process.env.DOLPHIN_HINDSIGHT_LEARN = "0";
   const app = await open(t, [], [], undefined, undefined, undefined, true);
   assert(!app.originalTools.includes("dolphin_learn"));
-  app.selections.push("Aprendizado automático · desativado", "Sair sem salvar");
+  app.customInputs.push(["\r", "\x1b"]);
   await app.run("/dolphin beta");
   assert.equal(app.confirmPrompts.length, 0);
   assert(!app.session.getActiveToolNames().includes("dolphin_learn"));
+  assert.match(app.customFrames[0], /ctrl\+s\/s salvar.*sair sem salvar/i);
+  assert(!app.customFrames[0].includes("Salvar alterações"));
 
-  app.selections.push("Aprendizado automático · desativado", "Salvar alterações", "Sair sem salvar");
+  app.customInputs.push(["\r", "s"], ["\x1b"]);
   app.confirms.push(false);
   await app.run("/dolphin beta");
   assert.equal(app.confirmPrompts.length, 1);
   assert(!app.session.getActiveToolNames().includes("dolphin_learn"));
 
-  app.selections.push("Aprendizado automático · desativado", "Aprendizado automático · ativado",
-    "Aprendizado automático · desativado", "Salvar alterações");
+  app.customInputs.push(["s", "\r", "\r", "\r", "\x13"]);
   app.confirms.push(true);
   await app.run("/dolphin beta");
   assert.equal(app.confirmPrompts.length, 2, "only the two Save actions opened confirmations");
@@ -405,9 +421,9 @@ test("Dolphin beta toggles a draft and applies only one confirmation when saving
   assert.equal(JSON.parse(await readFile(app.catalog, "utf8")).beta.automaticLearning, true);
   await app.host.newSession({});
   assert(app.session.getActiveToolNames().includes("dolphin_learn"));
-  app.selections.push("Voltar");
+  app.customInputs.push(["\x1b"]);
   await app.run("/dolphin beta");
-  assert.equal(app.selections.length, 0);
+  assert.equal(app.customInputs.length, 0);
 });
 
 test("a saved beta opt-out takes priority over an enabled terminal flag", { timeout: 10000 }, async t => {
@@ -419,16 +435,16 @@ test("a saved beta opt-out takes priority over an enabled terminal flag", { time
   process.env.DOLPHIN_HINDSIGHT_LEARN = "1";
   const app = await open(t, [], [], undefined, undefined, undefined, true);
   assert(app.originalTools.includes("dolphin_learn"));
-  app.selections.push("Aprendizado automático · ativado", "Salvar alterações");
+  app.customInputs.push(["\r", "s"]);
   app.confirms.push(true);
   await app.run("/dolphin beta");
   assert(!app.session.getActiveToolNames().includes("dolphin_learn"));
   assert.equal(JSON.parse(await readFile(app.catalog, "utf8")).beta.automaticLearning, false);
   await app.host.newSession({});
   assert(!app.session.getActiveToolNames().includes("dolphin_learn"));
-  app.selections.push("Voltar");
+  app.customInputs.push(["\x1b"]);
   await app.run("/dolphin beta");
-  assert.equal(app.selections.length, 0);
+  assert.equal(app.customInputs.length, 0);
 });
 
 test("automatic review reads only the compacted text and reviews the unread tail on quit without a tool call", { timeout: 10000 }, async t => {

@@ -1,5 +1,5 @@
-import { FooterComponent, getAgentDir, getMarkdownTheme, type AgentToolResult, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Container, HStack, isViewportTUI, Key, Markdown, Text, type Component } from "@earendil-works/pi-tui";
+import { FooterComponent, getAgentDir, getMarkdownTheme, keyHint, rawKeyHint, type AgentToolResult, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { Container, HStack, isViewportTUI, Key, Markdown, matchesKey, Text, type Component } from "@earendil-works/pi-tui";
 import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import { agentRegistry, profileMemory, SESSION_AGENT, type AgentProfile } from "../lib/agents.ts";
@@ -417,28 +417,52 @@ export default function dolphin(pi: ExtensionAPI) {
     const current = { automaticLearning: learn };
     const draft = { ...current };
     const features = [{ key: "automaticLearning", label: "Aprendizado automático" }] as const;
-    const save = "Salvar alterações";
     const source = savedLearning !== undefined ? "Preferência salva no Pi" : learnEnv !== undefined ? "Valor herdado do terminal" : "Padrão";
     const stateLabel = (enabled: boolean) => enabled ? "ativado" : "desativado";
 
+    const changes = () => features.filter(feature => current[feature.key] !== draft[feature.key]);
+    let selected = 0;
     for (;;) {
-      const changed = features.filter(feature => current[feature.key] !== draft[feature.key]);
-      const options = features.map(feature => ({
-        ...feature, option: `${feature.label} · ${stateLabel(draft[feature.key])}`,
+      const action = await ctx.ui.custom<"save" | "cancel">((tui, theme, keys, done) => ({
+        invalidate() {},
+        render(width) {
+          const count = changes().length;
+          const rows = features.map((feature, index) => {
+            const label = `${feature.label} · ${stateLabel(draft[feature.key])}`;
+            return index === selected ? theme.fg("accent", "→ " + label) : "  " + label;
+          });
+          const shortcuts = [
+            rawKeyHint("↑↓", "navegar"),
+            keyHint("tui.select.confirm", "alternar"),
+            count ? rawKeyHint("ctrl+s/s", "salvar") : theme.fg("dim", "ctrl+s/s salvar"),
+            keyHint("tui.select.cancel", "sair sem salvar"),
+          ].join("  ");
+          return new Text([
+            theme.fg("accent", theme.bold("Dolphin · Funcionalidades beta")),
+            count ? `${count} ${count === 1 ? "alteração não salva" : "alterações não salvas"}` : source,
+            "", ...rows, "", shortcuts,
+          ].join("\n"), 1, 0).render(width);
+        },
+        handleInput(data) {
+          if (keys.matches(data, "tui.select.cancel")) return done("cancel");
+          if (matchesKey(data, Key.ctrl("s")) || matchesKey(data, "s")) {
+            if (changes().length) done("save");
+            return;
+          }
+          if (keys.matches(data, "tui.select.up") || data === "k") {
+            selected = Math.max(0, selected - 1);
+          } else if (keys.matches(data, "tui.select.down") || data === "j") {
+            selected = Math.min(features.length - 1, selected + 1);
+          } else if (keys.matches(data, "tui.select.confirm")) {
+            const feature = features[selected];
+            draft[feature.key] = !draft[feature.key];
+          } else return;
+          tui.requestRender();
+        },
       }));
-      const close = changed.length ? "Sair sem salvar" : "Voltar";
-      const choice = await ctx.ui.select(
-        `Dolphin · Funcionalidades beta\n${changed.length ? `${changed.length} alteração(ões) não salva(s)` : source} · Selecione uma opção para alternar.`,
-        [...options.map(option => option.option), ...(changed.length ? [save] : []), close],
-      );
-      if (choice === undefined || choice === close) return;
-      const feature = options.find(option => option.option === choice);
-      if (feature) {
-        draft[feature.key] = !draft[feature.key];
-        continue;
-      }
-      if (choice !== save || !changed.length) return;
-
+      if (action !== "save") return;
+      const changed = changes();
+      if (!changed.length) return;
       const summary = changed.map(feature =>
         `${feature.label}: ${stateLabel(current[feature.key])} → ${stateLabel(draft[feature.key])}.`);
       if (changed.some(feature => feature.key === "automaticLearning")) {

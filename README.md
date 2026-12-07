@@ -48,7 +48,7 @@ Use `/dolphin status` para conferir o estado. Se já houver contexto suficiente,
 | `/desire <objetivo>` | Registra um resultado a alcançar. O agente pode escolher e avaliar ações para chegar lá. |
 | `/intention <ação>` | Registra uma ação específica para o agente executar. Não precisa estar ligada a um objetivo. |
 | `/dolphin` ou `/dolphin status` | Mostra o agente, a memória usada, objetivos, compromissos e evidências da sessão. |
-| `/dolphin beta` | Abre o menu de funcionalidades beta. Alterne as opções e use **Salvar alterações** para confirmar tudo de uma vez. A escolha fica salva no Pi e vale para os agentes do Dolphin. |
+| `/dolphin beta` | Abre o menu de funcionalidades beta. Use **Enter** para alternar, **Ctrl+S** (ou **S**) para salvar e confirmar tudo de uma vez, e **Esc** para sair sem salvar. A escolha fica salva no Pi e vale para os agentes do Dolphin. |
 | `/dolphin drawer` | Abre ou fecha o painel lateral no terminal em modo fullscreen (`pi --tui-mode fullscreen`). Atalho: `Ctrl+Alt+B`. |
 | `/dolphin stop` / `/dolphin run` | Pausa o trabalho e interrompe a execução em curso / retoma o trabalho pendente. Pausar não desfaz alterações. |
 
