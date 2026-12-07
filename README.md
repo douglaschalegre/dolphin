@@ -15,7 +15,7 @@ O Pi continua responsável pelo modelo, pelas ferramentas e pelo histórico da s
 Com o Pi instalado (testado com **Pi 1.5.2**, **Node.js 22.19+**):
 
 ```sh
-pi install git:github.com/douglaschalegre/dolphin@v0.1.2
+pi install git:github.com/douglaschalegre/dolphin@v0.1.3
 pi
 ```
 

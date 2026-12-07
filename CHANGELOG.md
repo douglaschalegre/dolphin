@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.3] - 2026-12-07
+
+- Quando o aprendizado está ativo, o Dolphin registra descobertas úteis em sessões futuras e revisa o trecho ainda não analisado da conversa antes da compactação e ao sair com `/quit`. Não exige `/belief`.
+- `/dolphin status` mostra fatos registrados, enviados e pendentes no Hindsight. O resumo também aparece após a sincronização.
+- `/dolphin beta` permite ativar e desativar o aprendizado sem configurar variáveis no terminal. Use Enter para alternar, Ctrl+S ou S para salvar com uma única confirmação, e Esc para sair ou descartar alterações.
+
 ## [0.1.2] - 2026-12-07
 
 - O rodapé mostra o agente uma única vez, com destaque só no texto do Dolphin.
