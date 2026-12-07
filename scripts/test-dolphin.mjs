@@ -114,7 +114,8 @@ async function open(t, responses, factories = [], project, drawerTui, bankName, 
     assert(loader.getExtensions().extensions.some(e => e.path === extension));
     return { ...await createAgentSession({ cwd: temp, agentDir: temp, resourceLoader: loader,
       modelRuntime: runtime, model: faux.getModel(), thinkingLevel: "off", settingsManager, sessionStartEvent,
-      sessionManager, tools: ["read", "write", "probe_wait", "dolphin_intend", "dolphin_evaluate"] }), services: { agentDir: temp, cwd: temp, modelRuntime: runtime }, diagnostics: [] };
+      sessionManager, tools: ["read", "write", "probe_wait", "dolphin_intend", "dolphin_evaluate",
+        ...((process.env.DOLPHIN_HINDSIGHT_LEARN ?? process.env.BDI_HINDSIGHT_LEARN) === "1" ? ["dolphin_learn"] : [])] }), services: { agentDir: temp, cwd: temp, modelRuntime: runtime }, diagnostics: [] };
   };
   ({ session } = await make({ sessionManager: initial }));
   const host = new AgentSessionRuntime(session, { agentDir: temp, cwd: temp, modelRuntime: runtime }, make);
@@ -334,6 +335,44 @@ test("compaction flushes beliefs with independent banks and readable prior trace
   assert.deepEqual((await b.state()).beliefs, ["Atlas pronto"]);
   assert.deepEqual(trace()[0].data.texts, ["Atlas bloqueado"]);
   assert.equal(callsToMemory.filter(x => x.bank === "work" && x.route === "/memories").length, 2);
+});
+
+test("opt-in learning requests reusable confirmed facts during ordinary turns and sends them to the agent bank", { timeout: 10000 }, async t => {
+  const previous = process.env.DOLPHIN_HINDSIGHT_LEARN;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DOLPHIN_HINDSIGHT_LEARN;
+    else process.env.DOLPHIN_HINDSIGHT_LEARN = previous;
+  });
+  const fact = "No repositório Atlas, a suíte roda com mise run test.";
+  process.env.DOLPHIN_HINDSIGHT_LEARN = "1";
+  const app = await open(t, [context => {
+    const prompt = context.messages.at(-1).content;
+    for (const text of ["regras de negócio", "procedimentos que funcionaram", "preferências ou instruções", "pedidos pontuais", "chame dolphin_learn antes de concluir", "mesmo sem um objetivo pendente"]) {
+      assert(prompt.includes(text), text);
+    }
+    return tools(call("dolphin_learn", { evidence: fact }));
+  }, answer("Registrado.")], [], undefined, undefined, "learn-policy");
+  assert(app.originalTools.includes("dolphin_learn"));
+  await app.run("Confirmei o comando da suíte do Atlas.");
+  const calls = () => callsToMemory.filter(x => x.bank === app.bank && x.route === "/memories");
+  assert.equal(calls().length, 0);
+  await app.host.dispose();
+  assert.deepEqual(calls()[0].body.items.map(x => x.content), [fact]);
+});
+
+test("learning guidance and tool stay out of the model turn without opt-in", { timeout: 10000 }, async t => {
+  const previous = process.env.DOLPHIN_HINDSIGHT_LEARN;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DOLPHIN_HINDSIGHT_LEARN;
+    else process.env.DOLPHIN_HINDSIGHT_LEARN = previous;
+  });
+  process.env.DOLPHIN_HINDSIGHT_LEARN = "0";
+  const app = await open(t, [context => {
+    assert(!context.messages.at(-1).content.includes("chame dolphin_learn"));
+    return answer("Entendido.");
+  }], [], undefined, undefined, "learn-off");
+  assert(!app.originalTools.includes("dolphin_learn"));
+  await app.run("Confirmei uma convenção.");
 });
 
 test("quit flushes the pending batches without needing a context summary or an LLM turn", { timeout: 10000 }, async t => {
