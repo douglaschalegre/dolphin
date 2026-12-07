@@ -1,0 +1,9 @@
+.pi/bdi.sqlite
+.pi/bdi.sqlite-*
+
+# Runtime configuration, credentials and package output
+.pi/
+.env
+.env.*
+node_modules/
+*.tgz
