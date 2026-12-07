@@ -402,7 +402,9 @@ test("Dolphin beta toggles a draft and applies only one confirmation when saving
   await app.run("/dolphin beta");
   assert.equal(app.confirmPrompts.length, 0);
   assert(!app.session.getActiveToolNames().includes("dolphin_learn"));
-  assert.match(app.customFrames[0], /ctrl\+s\/s salvar.*sair sem salvar/i);
+  assert.match(app.customFrames[0], /ctrl\+s\/s salvar.*sair/i);
+  assert(!app.customFrames[0].includes("sair sem salvar"));
+  assert(app.customFrames[1].includes("sair sem salvar"));
   assert(!app.customFrames[0].includes("Salvar alterações"));
 
   app.customInputs.push(["\r", "s"], ["\x1b"]);

@@ -435,7 +435,7 @@ export default function dolphin(pi: ExtensionAPI) {
             rawKeyHint("↑↓", "navegar"),
             keyHint("tui.select.confirm", "alternar"),
             count ? rawKeyHint("ctrl+s/s", "salvar") : theme.fg("dim", "ctrl+s/s salvar"),
-            keyHint("tui.select.cancel", "sair sem salvar"),
+            keyHint("tui.select.cancel", count ? "sair sem salvar" : "sair"),
           ].join("  ");
           return new Text([
             theme.fg("accent", theme.bold("Dolphin · Funcionalidades beta")),
