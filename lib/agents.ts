@@ -5,7 +5,8 @@ import { hindsightConfig } from "./hindsight.ts";
 
 export type Connection = { url: string; keyEnv?: string };
 export type AgentProfile = Connection & { uid: string; id: string; bank: string; provisioning?: boolean };
-type Catalog = { version: 1; profiles: AgentProfile[]; connection?: Connection };
+type BetaFeatures = { automaticLearning?: boolean };
+type Catalog = { version: 1; profiles: AgentProfile[]; connection?: Connection; beta?: BetaFeatures };
 export const SESSION_AGENT = "bdi-agent-profile-v1";
 const slug = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const envName = /^[A-Z_][A-Z0-9_]*$/;
@@ -62,6 +63,16 @@ export function agentRegistry(path: string) {
   return {
     list: (includePending = false) => read().profiles.filter(profile => includePending || !profile.provisioning),
     connection: () => read().connection,
+    automaticLearning(): boolean | undefined {
+      const value = read().beta?.automaticLearning;
+      return typeof value === "boolean" ? value : undefined;
+    },
+    setAutomaticLearning(enabled: boolean) {
+      return mutate(catalog => {
+        catalog.beta = { ...catalog.beta, automaticLearning: enabled };
+        return enabled;
+      });
+    },
     setConnection(connection: Connection) {
       validateConnection(connection);
       if (connection.keyEnv && !process.env[connection.keyEnv]?.trim())

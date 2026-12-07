@@ -114,8 +114,7 @@ async function open(t, responses, factories = [], project, drawerTui, bankName, 
     assert(loader.getExtensions().extensions.some(e => e.path === extension));
     return { ...await createAgentSession({ cwd: temp, agentDir: temp, resourceLoader: loader,
       modelRuntime: runtime, model: faux.getModel(), thinkingLevel: "off", settingsManager, sessionStartEvent,
-      sessionManager, tools: ["read", "write", "probe_wait", "dolphin_intend", "dolphin_evaluate",
-        ...((process.env.DOLPHIN_HINDSIGHT_LEARN ?? process.env.BDI_HINDSIGHT_LEARN) === "1" ? ["dolphin_learn"] : [])] }), services: { agentDir: temp, cwd: temp, modelRuntime: runtime }, diagnostics: [] };
+      sessionManager, tools: ["read", "write", "probe_wait", "dolphin_intend", "dolphin_evaluate", "dolphin_learn"] }), services: { agentDir: temp, cwd: temp, modelRuntime: runtime }, diagnostics: [] };
   };
   ({ session } = await make({ sessionManager: initial }));
   const host = new AgentSessionRuntime(session, { agentDir: temp, cwd: temp, modelRuntime: runtime }, make);
@@ -373,6 +372,50 @@ test("learning guidance and tool stay out of the model turn without opt-in", { t
   }], [], undefined, undefined, "learn-off");
   assert(!app.originalTools.includes("dolphin_learn"));
   await app.run("Confirmei uma convenção.");
+});
+
+test("Dolphin beta menu enables learning immediately, saves it, and leaves other tools enabled", { timeout: 10000 }, async t => {
+  const previous = process.env.DOLPHIN_HINDSIGHT_LEARN;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DOLPHIN_HINDSIGHT_LEARN;
+    else process.env.DOLPHIN_HINDSIGHT_LEARN = previous;
+  });
+  process.env.DOLPHIN_HINDSIGHT_LEARN = "0";
+  const app = await open(t, [], [], undefined, undefined, undefined, true);
+  assert(!app.originalTools.includes("dolphin_learn"));
+  app.selections.push("Aprendizado automático · desativado", "Cancelar");
+  await app.run("/dolphin beta");
+  assert(!app.session.getActiveToolNames().includes("dolphin_learn"));
+  app.selections.push("Aprendizado automático · desativado", "Ativar aprendizado automático");
+  await app.run("/dolphin beta");
+  assert(app.session.getActiveToolNames().includes("dolphin_learn"));
+  assert(app.originalTools.every(name => app.session.getActiveToolNames().includes(name)));
+  assert.equal(JSON.parse(await readFile(app.catalog, "utf8")).beta.automaticLearning, true);
+  await app.host.newSession({});
+  assert(app.session.getActiveToolNames().includes("dolphin_learn"));
+  app.selections.push("Aprendizado automático · ativado", "Cancelar");
+  await app.run("/dolphin beta");
+  assert.equal(app.selections.length, 0);
+});
+
+test("a saved beta opt-out takes priority over an enabled terminal flag", { timeout: 10000 }, async t => {
+  const previous = process.env.DOLPHIN_HINDSIGHT_LEARN;
+  t.after(() => {
+    if (previous === undefined) delete process.env.DOLPHIN_HINDSIGHT_LEARN;
+    else process.env.DOLPHIN_HINDSIGHT_LEARN = previous;
+  });
+  process.env.DOLPHIN_HINDSIGHT_LEARN = "1";
+  const app = await open(t, [], [], undefined, undefined, undefined, true);
+  assert(app.originalTools.includes("dolphin_learn"));
+  app.selections.push("Aprendizado automático · ativado", "Desativar aprendizado automático");
+  await app.run("/dolphin beta");
+  assert(!app.session.getActiveToolNames().includes("dolphin_learn"));
+  assert.equal(JSON.parse(await readFile(app.catalog, "utf8")).beta.automaticLearning, false);
+  await app.host.newSession({});
+  assert(!app.session.getActiveToolNames().includes("dolphin_learn"));
+  app.selections.push("Aprendizado automático · desativado", "Cancelar");
+  await app.run("/dolphin beta");
+  assert.equal(app.selections.length, 0);
 });
 
 test("automatic review reads only the compacted text and reviews the unread tail on quit without a tool call", { timeout: 10000 }, async t => {

@@ -161,7 +161,12 @@ export default function dolphin(pi: ExtensionAPI) {
   let memory: ReturnType<typeof hindsight> | undefined;
   let memoryScope: string | undefined;
   let activeProfile: AgentProfile | undefined;
-  const learn = (process.env.DOLPHIN_HINDSIGHT_LEARN ?? process.env.BDI_HINDSIGHT_LEARN) === "1";
+  const learnEnv = process.env.DOLPHIN_HINDSIGHT_LEARN ?? process.env.BDI_HINDSIGHT_LEARN;
+  let savedLearning: boolean | undefined;
+  try { savedLearning = registry.automaticLearning(); }
+  catch { /* Session initialization already reports bad catalogs. */ }
+  let learn = savedLearning ?? (learnEnv === "1");
+  let learnToolRegistered = false;
   let cached: { query: string; beliefs: Belief[] } | undefined;
   let lastRecallWarning = false;
   let bindingKey: string | undefined;
@@ -387,18 +392,51 @@ export default function dolphin(pi: ExtensionAPI) {
     await synchronizeMemory(ctx, "compact", event.signal, event.preparation.firstKeptEntryId);
     // Pi retains ownership of its native context summary.
   });
-  if (learn) pi.registerTool({
-    name: "dolphin_learn", label: "Dolphin · evidência", description: LEARN_POLICY + " O fato entra na fila do banco do agente ativo para a próxima compactação ou encerramento.",
-    exposure: "model-only", executionMode: "sequential",
-    parameters: Type.Object({ evidence: Type.String({ minLength: 1, maxLength: 600, pattern: "\\S" }) }),
-    async execute(_id, params, _signal, _update, ctx) {
-      checkDecision();
-      refreshProfile(ctx);
-      if (!memory) throw new Error("Selecione um agente com /agents.");
-      stage(ctx, params.evidence.trim(), "agent");
-      return { content: [{ type: "text", text: "Evidência pendente, ainda não consolidada." }], details: {} };
-    },
-  });
+  function registerLearnTool() {
+    if (learnToolRegistered) return;
+    pi.registerTool({
+      name: "dolphin_learn", label: "Dolphin · evidência", description: LEARN_POLICY + " O fato entra na fila do banco do agente ativo para a próxima compactação ou encerramento.",
+      exposure: "model-only", executionMode: "sequential",
+      parameters: Type.Object({ evidence: Type.String({ minLength: 1, maxLength: 600, pattern: "\\S" }) }),
+      async execute(_id, params, _signal, _update, ctx) {
+        if (!learn) throw new Error("Aprendizado automático desativado em /dolphin beta.");
+        checkDecision();
+        refreshProfile(ctx);
+        if (!memory) throw new Error("Selecione um agente com /agents.");
+        stage(ctx, params.evidence.trim(), "agent");
+        return { content: [{ type: "text", text: "Evidência pendente, ainda não consolidada." }], details: {} };
+      },
+    });
+    learnToolRegistered = true;
+  }
+  if (learn) registerLearnTool();
+
+  async function betaMenu(ctx: ExtensionCommandContext) {
+    if (!ctx.hasUI) throw new Error("Abra /dolphin beta no terminal interativo do Pi.");
+    if (!ctx.isIdle()) throw new Error("Aguarde o turno terminar antes de alterar as funcionalidades beta.");
+    const feature = "Aprendizado automático · " + (learn ? "ativado" : "desativado");
+    const choice = await ctx.ui.select("Dolphin · Funcionalidades beta", [feature, "Voltar"]);
+    if (choice !== feature) return;
+
+    const enabling = !learn;
+    const action = enabling ? "Ativar aprendizado automático" : "Desativar aprendizado automático";
+    const source = savedLearning !== undefined ? "Preferência salva no Pi" : learnEnv !== undefined ? "Valor herdado do terminal" : "Padrão";
+    const next = await ctx.ui.select(
+      source + " · " + (learn ? "Ativado" : "Desativado") + "\n" +
+      (enabling ? "Revisa a conversa com o modelo do Pi e envia fatos selecionados ao Hindsight do agente."
+        : "Para de revisar a conversa. Fatos que já estão na fila ainda podem ser enviados."),
+      [action, "Cancelar"],
+    );
+    if (next !== action) return;
+    if (!ctx.isIdle()) throw new Error("Aguarde o turno terminar antes de alterar as funcionalidades beta.");
+
+    savedLearning = registry.setAutomaticLearning(enabling);
+    learn = savedLearning;
+    if (learn) registerLearnTool();
+    const others = pi.getActiveTools().filter(name => name !== "dolphin_learn");
+    pi.setActiveTools(learn ? [...others, "dolphin_learn"] : others);
+    ctx.ui.notify("Aprendizado automático " + (learn ? "ativado" : "desativado") + ". Preferência salva.", "info");
+  }
 
   function reset(_event: unknown, ctx: ExtensionContext) {
     hideDrawer(ctx);
@@ -585,9 +623,14 @@ export default function dolphin(pi: ExtensionAPI) {
     refreshProfile(ctx);
     if (command === "status") { syncBeliefs(ctx); render(ctx); report(ctx); return; }
     if (command === "drawer") { toggleDrawer(ctx); return; }
+    if (command === "beta") {
+      try { await betaMenu(ctx); }
+      catch (error) { ctx.ui.notify(String(error), "error"); }
+      return;
+    }
     if (command === "stop") { pause("Interrompido pelo usuário.", ctx); return; }
     if (command !== "run" && (!["belief", "desire", "intention"].includes(command) || !text)) {
-      ctx.ui.notify("Use /belief <texto>, /desire <texto>, /intention <texto> ou /dolphin status|drawer|stop|run.", "info");
+      ctx.ui.notify("Use /belief <texto>, /desire <texto>, /intention <texto> ou /dolphin status|drawer|beta|stop|run.", "info");
       return;
     }
     if (command === "belief") {
@@ -621,7 +664,9 @@ export default function dolphin(pi: ExtensionAPI) {
     pi.registerCommand(name, { description, handler: (args, ctx) => runDolphinCommand(name, args.trim(), ctx) });
   }
   pi.registerCommand("dolphin", {
-    description: "Ver estado, abrir o painel, pausar ou retomar",
+    description: "Ver estado, abrir o painel ou as funcionalidades beta, pausar ou retomar",
+    getArgumentCompletions: prefix => ["status", "drawer", "beta", "stop", "run"]
+      .filter(value => value.startsWith(prefix)).map(value => ({ value, label: value })),
     handler: (args, ctx) => runDolphinCommand(args.trim() || "status", "", ctx),
   });
 
