@@ -78,6 +78,11 @@ O Dolphin roda dentro do Pi, sem processo separado. Os perfis e o histórico fic
 
 ## Desenvolvimento
 
+As mudanças devem ser integradas em `develop`. A `main` recebe apenas PRs de
+`develop` deste repositório, validados pelo check obrigatório **Release source**.
+A proteção também se aplica a administradores e bloqueia push direto, force push
+e exclusão da `main`. Não há exigência de aprovação de outro colaborador.
+
 ```sh
 pi -e ./extensions/dolphin.ts
 node --test scripts/test-dolphin.mjs

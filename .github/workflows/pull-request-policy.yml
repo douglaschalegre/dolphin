@@ -1,0 +1,27 @@
+name: Pull request policy
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  release-source:
+    name: Release source
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require develop from this repository
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import assert from 'node:assert/strict';
+          const { pull_request: pr } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          assert.equal(pr.base.ref, 'main');
+          assert.equal(pr.head.ref, 'develop', 'PRs para main devem vir de develop.');
+          assert.equal(pr.head.repo?.full_name, process.env.GITHUB_REPOSITORY,
+            'A branch develop deve pertencer a este repositório.');
+          console.log('Origem do PR validada: develop → main.');
+          NODE
