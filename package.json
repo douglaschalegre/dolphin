@@ -3,6 +3,12 @@
   "version": "0.1.3",
   "description": "Dolphin for Pi: agent profiles, goals and Hindsight memory.",
   "type": "module",
+  "packageManager": "npm@10.9.11",
+  "scripts": {
+    "test": "node --test scripts/test-*.mjs",
+    "check:pr-title": "node scripts/release-policy.mjs",
+    "release": "node scripts/publish-release.mjs"
+  },
   "keywords": [
     "pi-package",
     "bdi",
@@ -32,5 +38,16 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/douglaschalegre/dolphin.git"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@earendil-works/pi-tui": "1.5.2",
+    "semver": "7.8.5",
+    "typebox": "1.3.27"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "minimatch": "11.0.12"
   }
 }

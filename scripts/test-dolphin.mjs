@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { detectLocalHindsight, HINDSIGHT_INSTALL_GUIDE, openHindsightGuide } from "../lib/hindsight.ts";
 
-const install = join(homedir(), ".pi/agent/install");
-const modules = process.env.PI_NODE_MODULES || join(install, "releases",
-  (await readFile(join(install, "current-version"), "utf8")).trim(), "node_modules");
+const modules = process.env.PI_NODE_MODULES || fileURLToPath(new URL("../node_modules", import.meta.url));
 const memoryBanks = new Map(), callsToMemory = [];
 let fail = "";
 let localState = "offline";
@@ -90,7 +88,7 @@ async function open(t, responses, factories = [], project, drawerTui, bankName, 
     modelsStorePath: join(temp, "models.json"), refreshOnCreate: false, allowModelNetwork: false });
   runtime.registerNativeProvider(faux.provider);
   const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false, keepRecentTokens: 1 }, retry: { enabled: false } });
-  const bank = bankName ?? temp.split("/").at(-1).toLowerCase();
+  const bank = bankName ?? basename(temp).toLowerCase();
   const catalog = join(temp, "bdi-agents.json");
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = temp;

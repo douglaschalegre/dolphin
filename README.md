@@ -78,14 +78,28 @@ O Dolphin roda dentro do Pi, sem processo separado. Os perfis e o histórico fic
 
 ## Desenvolvimento
 
-As mudanças devem ser integradas em `develop`. A `main` recebe apenas PRs de
-`develop` deste repositório, validados pelo check obrigatório **Release source**.
+Qualquer branch pode abrir PR para `main`, inclusive branches de forks. O check
+obrigatório **Validate** verifica o título do PR, as dependências e os testes.
 A proteção também se aplica a administradores e bloqueia push direto, force push
-e exclusão da `main`. Não há exigência de aprovação de outro colaborador.
+e exclusão da `main`. Não há exigência de aprovação de outro colaborador. A
+`develop` continua disponível para integrar mudanças antes de abrir um PR.
+
+Os PRs usam títulos Conventional Commits. `fix: corrigir memória` gera patch,
+`feat: adicionar agente` gera minor e `feat!: alterar API` gera major. Os demais
+tipos (`docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` e
+`revert`) também geram patch: todo PR integrado recebe uma versão.
+
+O merge usa **squash**, com o título do PR como mensagem do commit. Depois do
+merge, o CI valida novamente e publica uma tag SemVer e uma GitHub Release com
+notas automáticas, apontando para esse commit. Se vários PRs entrarem próximos,
+cada commit recebe sua própria versão; reexecutar o workflow não duplica releases.
+As versões publicadas são identificadas pelas tags e pela página de releases.
+O `package.json` não é incrementado pela automação e não há publicação no npm.
 
 ```sh
+npm ci --ignore-scripts
 pi -e ./extensions/dolphin.ts
-node --test scripts/test-dolphin.mjs
+npm test
 ```
 
-Os testes exercitam a extensão em Pi com um modelo simulado e sem acessar um Hindsight real. Se os pacotes do Pi não estiverem no diretório de uma instalação gerenciada, configure `PI_NODE_MODULES` com o caminho do `node_modules` que contém os pacotes do Pi.
+Os testes exercitam a extensão em Pi com um modelo simulado e sem acessar um Hindsight real. Por padrão usam o Pi 1.5.2 fixado nas dependências de desenvolvimento. Para testar outra instalação, configure `PI_NODE_MODULES` com o caminho do `node_modules` que contém os pacotes do Pi.

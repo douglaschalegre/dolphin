@@ -1,27 +1,63 @@
-name: Pull request policy
+name: CI
 
 on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
 
-permissions: {}
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'push' && 'main' || github.event.pull_request.number }}
+  queue: max
 
 jobs:
-  release-source:
-    name: Release source
+  validate:
+    name: Validate
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Require develop from this repository
-        run: |
-          node --input-type=module <<'NODE'
-          import { readFileSync } from 'node:fs';
-          import assert from 'node:assert/strict';
-          const { pull_request: pr } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
-          assert.equal(pr.base.ref, 'main');
-          assert.equal(pr.head.ref, 'develop', 'PRs para main devem vir de develop.');
-          assert.equal(pr.head.repo?.full_name, process.env.GITHUB_REPOSITORY,
-            'A branch develop deve pertencer a este repositório.');
-          console.log('Origem do PR validada: develop → main.');
-          NODE
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm install --global npm@10.9.11 --ignore-scripts
+      - run: npm ci --ignore-scripts
+      - name: Validate PR title
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: npm run check:pr-title
+      - run: npm audit --audit-level=high
+      - run: npm test
+
+  release:
+    name: Release
+    if: github.event_name == 'push'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm install --global npm@10.9.11 --ignore-scripts
+      - run: npm ci --ignore-scripts
+      - name: Publish one version for each merged PR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run release
